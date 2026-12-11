@@ -1,0 +1,30 @@
+{
+  "id": "level_editor",
+  "name": "Level Editor",
+  "version": "1.0.0",
+  "description": "Build your own levels, play them, and share them online: Browse, likes and comments, leaderboards per level. Opens from the pause menu.",
+  "help": {
+    "about": ["Build your own levels, play them and share them online.", "Pick Level Editor in the pause menu. That opens the level select screen, where you can start a new level, edit one of yours, or browse and play levels other players have shared. Shared levels have likes, comments and their own leaderboards."]
+  },
+  "order": 3,
+  "authors": ["Frogorian"],
+  "requires": {
+    "core": ">=1.0.0"
+  },
+  "conflicts": [],
+  "game_builds": ["25522898"],
+  "autoloads": [
+    {
+      "name": "SFLevelEditorBoards",
+      "path": "res://sfmods/level_editor/le_boards.gd"
+    }
+  ],
+  "flags": {},
+  "config": {
+    "_doc": "Shown by the manager as this mod's settings.",
+    "import_from_standalone": {
+      "type": "action",
+      "label": "Import levels from the standalone Level Editor"
+    }
+  }
+}

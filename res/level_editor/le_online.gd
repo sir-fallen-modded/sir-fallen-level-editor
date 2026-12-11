@@ -1,0 +1,401 @@
+extends RefCounted
+# CUSTOM BUILD: sharing levels through Frogorian's own level server (level editor
+# Browse tab). See level_server/README.md for the server.
+#
+# This is the only place the level editor talks to the network, and only to the
+# level server at SERVER below. Nothing here touches Steam.
+
+# The level server on Frogorian's Pi ("computa"), on its public Tailscale Funnel
+# address, so it works for anyone with this copy of the game, no Tailscale
+# needed. The server only answers requests that carry GAME_KEY; this copy is
+# only handed to friends, so they get in and nobody else does.
+const SERVER := "https://computa.taildbdf60.ts.net:8443"
+# Mod build: its own key. The Pi refuses the standalone editor's old key, so
+# everyone plays through the Sir Fallen Mod Manager.
+const GAME_KEY := "e44f8645724b614719d174fa7cbf6585"
+const CFG := "user://le_online.cfg"    # your username + its token
+
+# The version of this copy of the level editor, and of the game release it is
+# part of: the release tool (mod-release-tools) reads it from here, so the
+# game, its levels, the update window and the Pi all say the same thing.
+# Change it only when Frogorian says a version is going out (see CHANGELOG.md).
+# Every level saved here carries it (root meta "le_version"), and playing a
+# public level made with a different version shows a warning first.
+# CUSTOM BUILD (0.2.3): a string ("0.2.3"); it was a number up to 0.2.2
+# (0.1, 0.2), which old levels still carry. Small batches count up the last
+# part (0.2.1, 0.2.2, ...); 0.3, 0.4 ... are for big changes, 1.0 is the full
+# release. Levels from before versions existed count as 0.
+const EDITOR_VERSION := "1.0.0"
+# Mod build: the last standalone editor. Levels made with it play the same here.
+const LAST_STANDALONE := "0.3.2"
+
+# The biggest level file the server accepts (its MAX_SCENE in level_server/
+# server.py: change both together). The editor's size bar and the upload
+# check go by this.
+const SCENE_CAP := 20 * 1024 * 1024
+
+# The version of the editor this player last launched a level with (the first
+# launch after an update shows a warning, see level_select.gd).
+const SEEN := "user://le_seen_version.cfg"
+const DOWNLOAD_FOLDER := "Downloaded"             # under user://le_levels/
+const THUMB_DIR := "user://le_levels/.thumbs/"
+
+# Resource types that carry code of their own (same list as the server's).
+const CODE_TYPES := ["GDScript", "CSharpScript", "Script", "GDExtension", "NativeScript",
+	"VisualScript", "JavaScriptBridge", "JavaScriptObject"]
+
+
+static func load_cfg() -> Dictionary:
+	var out := {"username": "", "token": ""}
+	var cf := ConfigFile.new()
+	if cf.load(ProjectSettings.globalize_path(CFG)) == OK:
+		for k in out.keys():
+			out[k] = str(cf.get_value("online", k, ""))
+	# CUSTOM BUILD (0.3): no server for a copy newer than the server's release
+	# (a test version): Browse, uploads, downloads, likes, comments and
+	# leaderboard times all go by this, so none of them reach the server
+	out["server"] = SERVER if online_allowed() else ""
+	return out
+
+
+# ---- CUSTOM BUILD (0.3): test versions stay off the server ----
+#
+# A copy whose version is newer than the release on the server (a test build
+# of the next version, handed to a friend to try) must not upload, download
+# or post anything: its levels could break the released version's. The
+# server's version comes from the update check (le_update.gd, which only
+# reads the signed release notice), and is kept in SERVER_VER so the game
+# knows it before checking again. Until the server has been asked once,
+# online features wait.
+const SERVER_VER := "user://le_server_version.cfg"
+
+
+static func server_version() -> String:
+	var cf := ConfigFile.new()
+	if cf.load(ProjectSettings.globalize_path(SERVER_VER)) == OK:
+		return str(cf.get_value("server", "version", ""))
+	return ""
+
+
+static func remember_server_version(v: String) -> void:
+	if v == "" or v == server_version():
+		return
+	var cf := ConfigFile.new()
+	cf.set_value("server", "version", v)
+	cf.save(ProjectSettings.globalize_path(SERVER_VER))
+
+
+static func online_allowed() -> bool:
+	# Mod build: always current (the mod manager keeps it up to date).
+	return true
+	var sv := server_version()
+	return sv != "" and compare_versions(EDITOR_VERSION, sv) <= 0
+
+
+# Why online features are off ("" when they aren't).
+static func online_note() -> String:
+	# Mod build: online is never switched off for being out of date.
+	return ""
+	var sv := server_version()
+	if sv == "":
+		return "Checking the level server..."
+	if compare_versions(EDITOR_VERSION, sv) > 0:
+		return "This is test version %s, newer than the level server's %s, so online features are off." % [version_text(EDITOR_VERSION), version_text(sv)]
+	return ""
+
+
+# The editor version a level file was saved with, as text ("0" when it doesn't
+# say; the whole-number versions 1 and 2 from the first builds count as 0 too).
+# Levels from 0.2.3 on store a string (le_version = "0.2.3"), older ones a
+# number (le_version = 0.2); both read the same way.
+static func level_version(text: String) -> String:
+	var key := "metadata/le_version = "
+	var i := text.find(key)
+	if i < 0:
+		return "0"
+	var v := text.substr(i + key.length(), 24).split("\n")[0].strip_edges().trim_prefix("\"").trim_suffix("\"")
+	if v == "" or not v.contains("."):
+		return "0"
+	return v
+
+
+static func version_text(v: String) -> String:
+	return v if v != "" else "0"
+
+
+# -1, 0 or 1 as version a is older than, the same as or newer than b
+# ("0.2" = "0.2.0" < "0.2.3" < "0.3").
+static func compare_versions(a: String, b: String) -> int:
+	var pa := a.split(".")
+	var pb := b.split(".")
+	for k in maxi(pa.size(), pb.size()):
+		var x: int = pa[k].to_int() if k < pa.size() else 0
+		var y: int = pb[k].to_int() if k < pb.size() else 0
+		if x != y:
+			return -1 if x < y else 1
+	return 0
+
+
+# "" when the level matches this copy, else what to tell the player.
+static func version_note(text: String) -> String:
+	var v := level_version(text)
+	var c := compare_versions(v, EDITOR_VERSION)
+	if c < 0 and compare_versions(v, LAST_STANDALONE) < 0:
+		return "This level was made with an older version of the level editor (version %s; this copy is version %s). Parts of it may not work properly." % [version_text(v), version_text(EDITOR_VERSION)]
+	if c > 0:
+		return "This level was made with a newer version of the level editor (version %s; this copy is version %s). Update the game: parts of it may not work here." % [version_text(v), version_text(EDITOR_VERSION)]
+	return ""
+
+
+# The editor version this player last launched a level with ("" for none; one
+# stored as a number by an older copy reads as its text, which never matches
+# a string version, so the first launch after updating still says so).
+static func seen_version() -> String:
+	var cf := ConfigFile.new()
+	if cf.load(ProjectSettings.globalize_path(SEEN)) == OK:
+		var v = cf.get_value("seen", "version", "")
+		return v if v is String else ""
+	return ""
+
+
+
+static func set_seen_version() -> void:
+	var cf := ConfigFile.new()
+	cf.set_value("seen", "version", EDITOR_VERSION)
+	cf.save(ProjectSettings.globalize_path(SEEN))
+
+
+
+static func save_cfg(cfg: Dictionary) -> void:
+
+	var cf := ConfigFile.new()
+	for k in ["username", "token"]:
+		cf.set_value("online", k, str(cfg.get(k, "")))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://"))
+	cf.save(ProjectSettings.globalize_path(CFG))
+
+
+# "pi:8790" -> "http://pi:8790", trailing slashes dropped.
+static func base_url(server: String) -> String:
+	var s := server.strip_edges().trim_suffix("/")
+	if s == "":
+		return ""
+	if not (s.begins_with("http://") or s.begins_with("https://")):
+		s = "http://" + s
+	return s
+
+
+static func _attr(line: String, key: String) -> String:
+	var i := line.find(" " + key + "=\"")
+	if i < 0:
+		return ""
+	i += key.length() + 3
+	var j := line.find("\"", i)
+	return line.substr(i, j - i) if j >= i else ""
+
+
+# Why this level can't be used, or "" if it's fine. A level is a Godot scene,
+# and a scene can bring code with it. The game's own scripts are trusted;
+# built-in scripts, script-like resources and files from outside the game are
+# not. The server runs the same check on upload; this runs it again on
+# download, because the server is only as trustworthy as whoever can reach it.
+static func scene_problem(text: String) -> String:
+	if not text.begins_with("[gd_scene"):
+		return "it isn't a Godot scene"
+	for line in text.split("\n"):
+		if line.begins_with("[ext_resource") or line.begins_with("[sub_resource"):
+			var type := _attr(line, "type")
+			if line.begins_with("[sub_resource"):
+				if CODE_TYPES.has(type):
+					return "it contains a built-in script"
+				continue
+			if type == "GDExtension" or type == "CSharpScript":
+				return "it refers to native code"
+			var path := _attr(line, "path")
+			if not path.begins_with("res://"):
+				return "it refers to a file outside the game"
+			if path.contains("..") or path.begins_with("res://custom_levels") or path.begins_with("res://addons"):
+				return "it refers to a file that isn't part of the game"
+			if type == "Script" and not path.ends_with(".gd"):
+				return "it refers to an unknown kind of script"
+			if not ResourceLoader.exists(path):
+				return "it needs a file this copy of the game doesn't have (%s)" % path
+		elif line.begins_with("script/source"):
+			return "it contains a built-in script"
+	return ""
+
+
+# Give a level a different id (the root's level_id), so its best times and
+# saved run never mix with another level's. Public levels in the cache get
+# "custom_dl_<server id>" (their leaderboard on the server goes by it).
+static func retag(text: String, server_id: String) -> String:
+	return retag_id(text, "custom_dl_%s" % server_id)
+
+
+static func retag_id(text: String, new_id: String) -> String:
+	var lines := text.split("\n")
+	var nodes := 0
+	for i in lines.size():
+		if lines[i].begins_with("[node "):
+			nodes += 1
+			if nodes > 1:
+				break
+		elif nodes == 1 and lines[i].begins_with("level_id = \""):
+			lines[i] = "level_id = \"%s\"" % new_id
+			break
+	return "\n".join(lines)
+
+
+static func slug(s: String) -> String:
+	var out := ""
+	for ch in s.strip_edges().to_lower():
+		if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9"):
+			out += ch
+		elif ch == " " or ch == "_" or ch == "-":
+			out += "_"
+	out = out.strip_edges().lstrip("_")
+	return out.substr(0, 40) if out != "" else "level"
+
+
+# Public levels are kept in a cache, not in My levels: played from the Browse
+# tab, refetched when their author updates them. (Editing one makes a copy of
+# your own in My levels instead; see level_select.gd _edit_public.)
+const CACHE_DIR := "user://le_cache/"
+
+
+static func download_path(_name: String, server_id: String) -> String:
+	return CACHE_DIR + server_id + ".tscn"
+
+
+# The cached copy of a public level, or "" if it isn't cached.
+static func downloaded(server_id: String) -> String:
+	var p := CACHE_DIR + server_id + ".tscn"
+	return p if FileAccess.file_exists(p) else ""
+
+
+static func thumb_path(server_id: String) -> String:
+	return THUMB_DIR + "online_%s.png" % server_id
+
+
+# ---- your username ----
+#
+# Claimed once on the server (first come, first served) and kept here with the
+# secret token the server hands back. Uploads and leaderboard times carry both,
+# so nobody else can post as you. The editor offers no way to change it.
+
+static func has_username(cfg: Dictionary) -> bool:
+	return str(cfg.get("username", "")) != "" and str(cfg.get("token", "")) != ""
+
+
+static func auth_headers(cfg: Dictionary) -> PackedStringArray:
+	var h := PackedStringArray(["Content-Type: application/json", "X-Game-Key: " + GAME_KEY])
+	h.append("X-User: " + str(cfg.get("username", "")))
+	h.append("X-Token: " + str(cfg.get("token", "")))
+	return h
+
+
+static func valid_username(s: String) -> bool:
+	if s.length() < 3 or s.length() > 16:
+		return false
+	for ch in s:
+		if not ((ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9") or ch == "_" or ch == "-"):
+			return false
+	return true
+
+
+# A downloaded level's leaderboard lives on the server. Its board name is the
+# level's id ("custom_dl_<server id>") plus the game's mode suffix.
+static func is_server_board(board: String) -> bool:
+	return board.begins_with("custom_dl_")
+
+
+# Unix time -> "11/20/2026", in this computer's time zone.
+static func date_text(unix: int) -> String:
+	var bias := int(Time.get_time_zone_from_system().get("bias", 0))
+	var d := Time.get_date_dict_from_unix_time(unix + bias * 60)
+	return "%02d/%02d/%04d" % [int(d["month"]), int(d["day"]), int(d["year"])]
+
+
+# Headers for a plain read (the list, a picture, a level, a leaderboard).
+static func key_headers() -> PackedStringArray:
+	return PackedStringArray(["X-Game-Key: " + GAME_KEY])
+
+
+# ---- updates ----
+#
+# Which of your level files you have uploaded, and as which server level, so
+# Upload on the same file again offers to update it. And which version of each
+# downloaded level you have, so a newer one shows "Get update". Both are kept
+# outside the project (user://), like everything else that is yours.
+const UPLOADS_CFG := "user://le_uploads.cfg"
+const DOWNLOADS_CFG := "user://le_downloads.cfg"
+
+
+static func _cfg_get(file: String, section: String, key: String, fallback):
+	var cf := ConfigFile.new()
+	if cf.load(ProjectSettings.globalize_path(file)) != OK:
+		return fallback
+	return cf.get_value(section, key, fallback)
+
+
+static func _cfg_set(file: String, section: String, key: String, value) -> void:
+	var cf := ConfigFile.new()
+	cf.load(ProjectSettings.globalize_path(file))
+	cf.set_value(section, key, value)
+	cf.save(ProjectSettings.globalize_path(file))
+
+
+static func upload_id(path: String) -> String:
+	return str(_cfg_get(UPLOADS_CFG, "uploads", path.md5_text(), ""))
+
+
+static func set_upload_id(path: String, server_id: String) -> void:
+	_cfg_set(UPLOADS_CFG, "uploads", path.md5_text(), server_id)
+
+
+# CUSTOM BUILD: a public level that was deleted: no file of yours updates it
+# any more (the next upload is a new public level).
+static func forget_upload(server_id: String) -> void:
+	var cf := ConfigFile.new()
+	if cf.load(ProjectSettings.globalize_path(UPLOADS_CFG)) != OK or not cf.has_section("uploads"):
+		return
+	var changed := false
+	for k in cf.get_section_keys("uploads"):
+		if str(cf.get_value("uploads", k, "")) == server_id:
+			cf.erase_section_key("uploads", k)
+			changed = true
+	if changed:
+		cf.save(ProjectSettings.globalize_path(UPLOADS_CFG))
+
+
+
+# Mod build (friends test, 2026-12-10): with the server's full list in hand,
+# uploads whose level isn't on it any more (deleted online) are forgotten, so
+# My levels stops showing "Shared online" for them, even before the list loads.
+static func forget_uploads_not_in(alive: Dictionary) -> void:
+	var cf := ConfigFile.new()
+	if cf.load(ProjectSettings.globalize_path(UPLOADS_CFG)) != OK or not cf.has_section("uploads"):
+		return
+	var changed := false
+	for k in cf.get_section_keys("uploads"):
+		if not alive.has(str(cf.get_value("uploads", k, ""))):
+			cf.erase_section_key("uploads", k)
+			changed = true
+	if changed:
+		cf.save(ProjectSettings.globalize_path(UPLOADS_CFG))
+
+
+static func downloaded_version(server_id: String) -> int:
+	return int(_cfg_get(DOWNLOADS_CFG, "versions", server_id, 1))
+
+
+static func set_downloaded_version(server_id: String, version: int) -> void:
+	_cfg_set(DOWNLOADS_CFG, "versions", server_id, version)
+
+
+# "custom_dl_ab12cd34ef56_normal_blind" -> "Normal Blind"
+static func board_mode(board: String) -> String:
+	var parts := board.split("_", false)
+	if parts.size() <= 3:
+		return "Normal"
+	return " ".join(parts.slice(3)).capitalize()
