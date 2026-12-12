@@ -1,25 +1,151 @@
 {
+  "manifest": 2,
   "id": "level_editor",
   "name": "Level Editor",
   "version": "1.0.0",
+  "type": "code",
   "description": "Build your own levels, play them, and share them online: Browse, likes and comments, leaderboards per level. Opens from the pause menu.",
-  "help": {
-    "about": ["Build your own levels, play them and share them online.", "Pick Level Editor in the pause menu. That opens the level select screen, where you can start a new level, edit one of yours, or browse and play levels other players have shared. Shared levels have likes, comments and their own leaderboards."]
-  },
-  "order": 3,
-  "authors": ["Frogorian"],
+  "authors": [
+    "Frogorian"
+  ],
+  "licence": "MIT",
+  "source": "https://github.com/sir-fallen-mods/level_editor",
+  "sf_api": 2,
+  "game_builds": [
+    "25522898"
+  ],
   "requires": {
     "core": ">=1.0.0"
   },
   "conflicts": [],
-  "game_builds": ["25522898"],
+  "load_after": [],
+  "load_before": [],
   "autoloads": [
     {
       "name": "SFLevelEditorBoards",
       "path": "res://sfmods/level_editor/le_boards.gd"
     }
   ],
+  "extensions": [],
+  "hooks": [
+    "pause_button",
+    "board_provider",
+    "exclusive"
+  ],
+  "claims": [],
+  "reserved_actions": [],
   "flags": {},
+  "help": {
+    "about": [
+      "Build your own levels, play them and share them online.",
+      "Pick Level Editor in the pause menu. That opens the level select screen, where you can start a new level, edit one of yours, or browse and play levels other players have shared. Shared levels have likes, comments and their own leaderboards."
+    ],
+    "keys": [
+      {
+        "title": "Editing",
+        "rows": [
+          [
+            "Left click",
+            "Select, paint or place"
+          ],
+          [
+            "Right click",
+            "Erase"
+          ],
+          [
+            "1 to 5",
+            "Select, Terrain, Objects, Presets, Art"
+          ],
+          [
+            "Middle drag, WASD",
+            "Move the view"
+          ],
+          [
+            "Mouse wheel",
+            "Zoom"
+          ],
+          [
+            "R / Q and E",
+            "Turn a quarter / turn smoothly"
+          ],
+          [
+            "F / V",
+            "Mirror / flip upside down"
+          ],
+          [
+            "B",
+            "Swap a block and its background"
+          ],
+          [
+            "X",
+            "Blocks and slopes of the same style"
+          ],
+          [
+            "N / Shift + N",
+            "Hidden wall on or off / show or hide hidden walls"
+          ],
+          [
+            "G",
+            "Next grid snap size"
+          ],
+          [
+            "H",
+            "Show or hide hitboxes"
+          ],
+          [
+            "Ctrl + C / V / X / D",
+            "Copy / paste / cut / duplicate"
+          ],
+          [
+            "Del",
+            "Delete the selection"
+          ],
+          [
+            "Ctrl + Z / Ctrl + Y",
+            "Undo / redo"
+          ],
+          [
+            "Ctrl + S",
+            "Save"
+          ],
+          [
+            "Esc",
+            "Back to Select, clear the selection"
+          ]
+        ]
+      },
+      {
+        "title": "Playing your level",
+        "rows": [
+          [
+            "` or F5",
+            "Play from here (` or Esc to stop)"
+          ],
+          [
+            "F6",
+            "Play and save"
+          ],
+          [
+            "C",
+            "Clear the trail"
+          ],
+          [
+            "Right click",
+            "The game's own camera view on or off"
+          ]
+        ]
+      },
+      {
+        "title": "More",
+        "rows": [
+          [
+            "Controls button",
+            "The full list, inside the editor"
+          ]
+        ]
+      }
+    ]
+  },
   "config": {
     "_doc": "Shown by the manager as this mod's settings.",
     "import_from_standalone": {

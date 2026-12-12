@@ -4,3 +4,25 @@
 - Runs as a mod in the Steam copy of Sir Fallen (through the Sir Fallen Mod Manager) instead of a separate copy of the game.
 - Updates come from the mod manager; the built-in updater is off.
 - Leaderboards of your own levels are kept on this PC; shared levels' boards stay on the level server. A run with the TAS, practice or teleport mode on at any point is never sent.
+- Public version (still 1.0.0): manifest 2, on the SF API.
+  - Adds its own "Level Editor" pause button (`SFCore.add_pause_button`).
+  - While the editor is open it is an exclusive screen
+    (`SFCore.begin_exclusive`): Practice and the TAS stand down their keys.
+    It no longer switches Practice off itself.
+  - Talks to the manager's level server (`SFCore.server_url()`) instead of a
+    built-in address, so the test edition uses a local server.
+  - No code made at run time: the hidden-wall view scripts are real files
+    (`le_hide_map.gd`, `le_hide_layer.gd`); a saved level or preset is read
+    back with `ResourceLoader` (cache replace) instead of `take_over_path`;
+    art data in level files is read as JSON instead of `str_to_var`.
+  - The download check (`scene_problem`) is the level server's stricter check,
+    plus: a resource tag after other text on a line, `script/source` anywhere,
+    and references to mods' own files (`res://sfmods/`) are refused.
+  - The old game updater (`le_update.gd`, its Update button) is gone: the mod
+    manager keeps the mod up to date.
+  - `items/le_ball_top.gd` (the jumpable cannonball's top) moved to Core, whose
+    cannonball code loads it.
+  - The main editor keys are on the mod's Mods page.
+  - `sync.json` (the friends-test copy rules from the level editor fork) is
+    gone: this repo is the source now. It is in the git history.
+  - `scan_allow.json` proposes the two HTTP allow entries (level server).
