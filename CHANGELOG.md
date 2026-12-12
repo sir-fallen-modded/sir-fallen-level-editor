@@ -18,6 +18,16 @@
   - The download check (`scene_problem`) is the level server's stricter check,
     plus: a resource tag after other text on a line, `script/source` anywhere,
     and references to mods' own files (`res://sfmods/`) are refused.
+  - The download and upload check now reads a level the way Godot 4.7 does,
+    like the level server's new check (step for step). It also refuses:
+    a resource tag after a comment or control characters (`[;x` and the tag
+    name on the next line), `Resource("path")` and `Object(Type, ...)` outside
+    strings, `script/source` written with escapes or spaces, strings that never
+    end, NUL characters, and files in any `res://` top folder starting with
+    `sf` (mods, resource packs and the mod loader). Only this copy of the game
+    can do two checks: the file must exist, and an `ext_resource` whose `uid=`
+    the game knows must point to the same file as its `path=` (Godot loads the
+    uid's file).
   - The old game updater (`le_update.gd`, its Update button) is gone: the mod
     manager keeps the mod up to date.
   - `items/le_ball_top.gd` (the jumpable cannonball's top) moved to Core, whose

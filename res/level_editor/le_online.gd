@@ -49,6 +49,12 @@ const CODE_TYPES := ["GDScript", "CSharpScript", "Script", "GDExtension", "Nativ
 # The characters Python's str.splitlines() breaks lines at, besides "\n"
 # (the server reads levels with it): CR, VT, FF, FS, GS, RS, NEL, LS, PS.
 const SPLITLINES_BREAKS := [0x0d, 0x0b, 0x0c, 0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x2029]
+# res:// folders a level may not point into: the editor's saved levels and
+# editor add-ons. The server's _NOT_GAME also lists the mod loader's folders
+# (mods' own files, resource packs, the loader itself); scene_problem refuses
+# every top folder whose name starts with "sf" instead (the game has none, and
+# mods may not write the loader's folder name, not even in a string).
+const NOT_GAME := ["res://custom_levels", "res://addons"]
 
 
 static func load_cfg() -> Dictionary:
@@ -199,64 +205,253 @@ static func base_url(server: String) -> String:
 # not. The server runs the same check on upload; this runs it again on
 # download, because the server is only as trustworthy as whoever can reach it.
 #
-# Public version: the server's stricter check (sf-level-server/server.py,
-# scene_problem), line for line. A resource tag must be plain name="value"
-# pairs on one line, the way Godot writes them. Godot also reads tags split
-# over lines, values written with escapes ("\u0047DScript") or as other kinds
-# of value (&"GDScript"), and repeated names; those could hide a script from
-# the check, and the editor never writes them, so they are refused. On top of
-# the server's check, this one also refuses: a resource tag after other text
-# on its line (Godot reads a tag anywhere a property may start), the text
-# script/source anywhere on a line, a mod's own scripts (res://sfmods/), and
-# files this copy of the game doesn't have.
+# Public version: the server's check (sf-level-server/server.py,
+# scene_problem), step for step. Godot 4.7 reads a scene one character at a
+# time, not line by line: every code up to 32 counts as a space, ";" starts a
+# comment, a "[" starts a tag anywhere a property may start (its name may
+# come after spaces, control characters or a comment), and strings may use
+# escapes. So the check:
+#  1. runs the line-by-line check: a line that starts with a resource tag must
+#     be plain name="value" pairs, the way Godot writes them; a tag anywhere
+#     else on a line is refused, and so is script/source. (Godot also reads
+#     tags split over lines, escaped values, &"GDScript" and repeated names;
+#     those could hide a script, and the editor never writes them.)
+#  2. reads the text the way Godot does and refuses: a resource tag after
+#     other text, control characters or a comment; script/source written with
+#     escapes or spaces; Resource("path") and Object(Type, ...) outside
+#     strings (they load any file, or build any object, a script included);
+#     strings that never end; NUL characters; files in what the mod loader
+#     mounts (any res:// top folder whose name starts with "sf": mods' own
+#     files, resource packs, the loader itself).
+# On top of the server's check, this one also refuses files this copy of the
+# game doesn't have, and an ext_resource whose uid the game knows but that
+# points to another file than its path= (Godot loads the uid's file).
 static func scene_problem(text: String) -> String:
 	if not text.begins_with("[gd_scene"):
 		return "it isn't a Godot scene"
-	# Godot skips every character up to the space (code 32) between a scene
-	# file's words, so those count as spaces before and inside a tag's name.
-	var tag_start := RegEx.create_from_string("^\\[[\\x01-\\x20]*(ext_resource|sub_resource)\\b")
-	var tag_any := RegEx.create_from_string("\\[[\\x01-\\x20]*(ext_resource|sub_resource)\\b")
-	var plain := RegEx.create_from_string("^\\[\\s*(ext_resource|sub_resource)((?:\\s+\\w+\\s*=\\s*\"[^\"\\\\]*\")*)\\s*\\]$")
-	var attr_re := RegEx.create_from_string("(\\w+)\\s*=\\s*\"([^\"]*)\"")
+	if RegEx.create_from_string("\\x00").search(text) != null:
+		return "it has a character the check can't read"
+	# script/source, even with spaces or control characters inside (Godot
+	# drops those from a property name written without quotes)
+	var source := RegEx.create_from_string(_spaced("script/source"))
+	if source.search(text) != null:
+		return "it contains a built-in script"
+	# A resource tag the check can read: plain name="value" pairs on one line,
+	# spaces only, no escapes, no control characters.
+	var plain := RegEx.create_from_string("\\A\\[ *(ext_resource|sub_resource)((?: +[A-Za-z0-9_]+ *= *\"[^\"\\\\\\x00-\\x1f]*\")*) *\\]\\z")
+	var attr_re := RegEx.create_from_string("([A-Za-z0-9_]+) *= *\"([^\"]*)\"")
+	var problem := _line_problem(text, plain, attr_re)
+	if problem != "":
+		return problem
+	return _token_problem(text, plain, attr_re, source)
+
+
+# Step 1 (the server's _line_problem).
+static func _line_problem(text: String, plain: RegEx, attr_re: RegEx) -> String:
+	# a resource tag at the start of a line; codes up to 32 count as spaces
+	var tag_start := RegEx.create_from_string("\\A\\[[\\x00-\\x20]*(?:ext_resource|sub_resource)(?![A-Za-z0-9_])")
+	var tag_any := RegEx.create_from_string("\\[[\\x00-\\x20]*(?:ext_resource|sub_resource)(?![A-Za-z0-9_])")
 	# the server splits lines with Python's splitlines(): these break a line too
 	for c in SPLITLINES_BREAKS:
 		text = text.replace(char(c), "\n")
 	for raw in text.split("\n"):
-		var line := raw.strip_edges()
+		var line: String = raw.strip_edges()
 		if line == "[" or tag_start.search(line) != null:
-			var m := plain.search(line)
-			if m == null:
-				return "it has a resource line the check can't read"
-			var kind := m.get_string(1)
-			var pairs := attr_re.search_all(m.get_string(2))
-			var attrs := {}
-			for pm in pairs:
-				attrs[pm.get_string(1)] = pm.get_string(2)
-			if attrs.size() != pairs.size():
-				return "it has a resource line the check can't read"
-			var type := str(attrs.get("type", ""))
-			if kind == "sub_resource":
-				if CODE_TYPES.has(type):
-					return "it contains a built-in script"
-				continue
-			if type == "GDExtension" or type == "CSharpScript":
-				return "it refers to native code"
-			var path := str(attrs.get("path", ""))
-			if not path.begins_with("res://"):
-				return "it refers to a file outside the game"
-			if path.contains("..") or path.begins_with("res://custom_levels") or path.begins_with("res://addons"):
-				return "it refers to a file that isn't part of the game"
-			if path.begins_with("res://sfmods/"):
-				return "it refers to a mod's own file (%s)" % path
-			if type == "Script" and not path.ends_with(".gd"):
-				return "it refers to an unknown kind of script"
-			if not ResourceLoader.exists(path):
-				return "it needs a file this copy of the game doesn't have (%s)" % path
+			var problem := _tag_problem(line, plain, attr_re)
+			if problem != "":
+				return problem
 		elif tag_any.search(line) != null:
 			return "it has a resource line the check can't read"
 		elif line.contains("script/source"):
 			return "it contains a built-in script"
 	return ""
+
+
+# Step 2 (the rest of the server's scene_problem): read the text the way
+# Godot's tokenizer does. Only strings, comments, tags and words that end in
+# Resource or Object matter, so it jumps from one to the next.
+static func _token_problem(text: String, plain: RegEx, attr_re: RegEx, source: RegEx) -> String:
+	# A word counts if it only ends in Resource or Object: Godot reads
+	# "1eResource" as the number 1e and then Resource.
+	var next := RegEx.create_from_string("[\"\\[;]|(?<![A-Za-z0-9_])[A-Za-z0-9_]*?(?:Resource|Object)(?![A-Za-z0-9_])")
+	var stops := RegEx.create_from_string("[\"\\\\]")
+	var word := RegEx.create_from_string("[A-Za-z0-9_]+")
+	var n := text.length()
+	var i := 0
+	while true:
+		var m := next.search(text, i)
+		if m == null:
+			return ""
+		i = m.get_start()
+		var c := text.unicode_at(i)
+		if c == 59:  # ";": a comment, to the end of the line
+			var nl := text.find("\n", i)
+			if nl < 0:
+				return ""
+			i = nl + 1
+		elif c == 34:  # a string
+			var got := _read_string(text, i, stops)
+			if got.is_empty():
+				return "it has a string the check can't read"
+			i = int(got[0])
+			if source.search(str(got[1])) != null:
+				return "it contains a built-in script"
+		elif c == 91:  # "[": a tag, if a tag's name comes next
+			var j := _skip_space(text, i + 1)
+			var w := word.search(text, j)
+			var tag := w.get_string() if w != null and w.get_start() == j else ""
+			if tag == "ext_resource" or tag == "sub_resource":
+				# A tag the loader acts on: it must be its whole line, plain.
+				var start := 0 if i == 0 else text.rfind("\n", i - 1) + 1
+				if text.substr(start, i - start).replace(" ", "").replace("\t", "") != "":
+					return "it has a resource line the check can't read"
+				if text.substr(i + 1, j - i - 1).replace(" ", "") != "":
+					return "it has a resource line the check can't read"
+				var stop := text.find("\n", i)
+				if stop < 0:
+					stop = n
+				var line := text.substr(i, stop - i).rstrip(" \t\r")
+				var problem := _tag_problem(line, plain, attr_re)
+				if problem != "":
+					return problem
+				i += line.length()
+			else:
+				i += 1
+		else:  # a word that ends in Resource or Object
+			var wd := m.get_string()
+			i = m.get_end()
+			if wd != "ExtResource" and wd != "SubResource":
+				var k := _skip_space(text, i)
+				if k < n and text.unicode_at(k) == 40:  # "("
+					if wd.ends_with("Object"):
+						return "it makes an object from the level's text"
+					return "it loads a file by its path"
+	return ""
+
+
+# Why this resource tag (one whole line) is refused, or "" (the server's
+# _tag_problem, plus the checks only this copy of the game can do).
+static func _tag_problem(line: String, plain: RegEx, attr_re: RegEx) -> String:
+	var m := plain.search(line)
+	if m == null:
+		return "it has a resource line the check can't read"
+	var kind := m.get_string(1)
+	var pairs := attr_re.search_all(m.get_string(2))
+	var attrs := {}
+	for pm in pairs:
+		attrs[pm.get_string(1)] = pm.get_string(2)
+	if attrs.size() != pairs.size():
+		return "it has a resource line the check can't read"
+	var type := str(attrs.get("type", ""))
+	if kind == "sub_resource":
+		if CODE_TYPES.has(type):
+			return "it contains a built-in script"
+		return ""
+	if type == "GDExtension" or type == "CSharpScript":
+		return "it refers to native code"
+	var path := str(attrs.get("path", ""))
+	if not path.begins_with("res://"):
+		return "it refers to a file outside the game"
+	if path.begins_with("res://sfmods/"):
+		return "it refers to a mod's own file (%s)" % path
+	if path.contains(".."):
+		return "it refers to a file that isn't part of the game"
+	for folder in NOT_GAME:
+		if path.begins_with(folder):
+			return "it refers to a file that isn't part of the game"
+	# what the mod loader mounts: res://sfmods/, res://sfpacks/ and its own folder
+	var rest := path.substr(6)
+	if rest.contains("/") and rest.get_slice("/", 0).to_lower().begins_with("sf"):
+		return "it refers to a file that isn't part of the game"
+	if type == "Script" and not path.ends_with(".gd"):
+		return "it refers to an unknown kind of script"
+	# Godot loads a uid it knows from the uid's path, not from path=.
+	if attrs.has("uid"):
+		var id := ResourceUID.text_to_id(str(attrs["uid"]))
+		if id != ResourceUID.INVALID_ID and ResourceUID.has_id(id) and ResourceUID.get_id_path(id) != path:
+			return "its uid points to another file than %s" % path
+	if not ResourceLoader.exists(path):
+		return "it needs a file this copy of the game doesn't have (%s)" % path
+	return ""
+
+
+# The index of the next character Godot reads as part of a word or sign:
+# codes up to 32 and ";" comments are skipped (the server's _skip_space).
+static func _skip_space(text: String, i: int) -> int:
+	var n := text.length()
+	while i < n:
+		var c := text.unicode_at(i)
+		if c <= 32:
+			i += 1
+		elif c == 59:  # ";": a comment, to the end of the line
+			var nl := text.find("\n", i)
+			i = n if nl < 0 else nl + 1
+		else:
+			break
+	return i
+
+
+# Read the string whose opening quote is at i, the way Godot's tokenizer does
+# (the server's _read_string). Returns [the index after its closing quote, its
+# text with the escapes decoded], or [] if it never ends or has an escape
+# Godot refuses. The text is "" when there are no escapes (the plain text was
+# already checked). Only script/source is looked for in it, so decoded
+# characters up to code 32 are left out and ones past "~" become "#".
+static func _read_string(text: String, i: int, stops: RegEx) -> Array:
+	var n := text.length()
+	var parts := PackedStringArray()
+	var escaped := false
+	i += 1
+	while true:
+		var m := stops.search(text, i)
+		if m == null:
+			return []
+		var at := m.get_start()
+		if text.unicode_at(at) == 34:  # the closing quote
+			if not escaped:
+				return [at + 1, ""]
+			parts.append(text.substr(i, at - i))
+			return [at + 1, "".join(parts)]
+		# a backslash
+		escaped = true
+		parts.append(text.substr(i, at - i))
+		if at + 1 >= n:
+			return []
+		var e := text.unicode_at(at + 1)
+		i = at + 2
+		if e == 117 or e == 85:  # \u: 4 hex digits, \U: 6
+			var width := 4 if e == 117 else 6
+			var digits := text.substr(i, width)
+			if digits.length() != width or not _is_hex(digits):
+				return []
+			parts.append(_decoded(mini(digits.hex_to_int(), 0x10FFFF)))
+			i += width
+		elif not [98, 116, 110, 102, 114].has(e):  # \b \t \n \f \r are spaces
+			parts.append(_decoded(e))
+	return []
+
+
+static func _decoded(code: int) -> String:
+	if code <= 32:
+		return ""
+	if code >= 127:
+		return "#"
+	return char(code)
+
+
+static func _is_hex(s: String) -> bool:
+	for k in s.length():
+		if not "0123456789abcdefABCDEF".contains(s[k]):
+			return false
+	return true
+
+
+# A regex for word with any run of codes 0-32 between its letters.
+static func _spaced(word: String) -> String:
+	var letters := PackedStringArray()
+	for k in word.length():
+		letters.append(word[k])
+	return "[\\x00-\\x20]*".join(letters)
 
 
 # Give a level a different id (the root's level_id), so its best times and

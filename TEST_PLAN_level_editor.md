@@ -60,6 +60,38 @@ Use the next-edition manager with the new Core. For online steps, run a local
       Download it: refused ("a resource line the check can't read"), nothing
       runs.
 
+### L6b. The stricter download check (Wave 3d, 2026-12-12) (UNTESTED)
+The check (`le_online.gd` `scene_problem`) now reads levels the way Godot 4.7
+does, like the server. Agent checks (no game): a Python copy of the new
+GDScript, line for line, gives the same answer as the server's check on all
+its test cases, all 427 decompiled game scenes and ~300,000 made-up scenes;
+`le_template.tscn` passes, also with the game's uid list. Only the game can
+check that the GDScript itself runs.
+
+The server refuses these on upload, so test them by editing an uploaded
+level's `.tscn` in the local server's data folder, then pressing Download.
+Each one must say "Not downloaded: ..." and nothing runs.
+- [ ] Your own normal levels: upload, download and play as before (no
+      "Not downloaded"). Also an older level from the friends test.
+- [ ] `[;x` on one line and `sub_resource type="GDScript" id="x"]` on the
+      next: refused ("a resource line the check can't read").
+- [ ] A line `script = Resource("user://x.gd")`: refused ("loads a file by its
+      path").
+- [ ] A line `meta = Object(Node, "name": "x")`: refused ("makes an object").
+- [ ] A line `"script/source" = "x"`: refused ("built-in script").
+- [ ] A line `text = "never ends` as the last line: refused ("a string the
+      check can't read").
+- [ ] An `ext_resource` line with `path="res://sfpacks/x/a.png"`: refused
+      ("isn't part of the game").
+- [ ] uid check: in an ext_resource line, keep the game's `uid="uid://..."`
+      but change `path=` to another real game file of the same type (for
+      example swap two item scenes' paths): refused ("its uid points to
+      another file than ..."). With the right path again: downloads fine.
+- [ ] Speed: download a big level (a picture background or its own mp3).
+      The check adds no noticeable wait.
+- [ ] Ctrl+S then Share (upload) a normal level: not refused by the editor's
+      own check.
+
 ### L7. With the other mods (UNTESTED)
 - [ ] With Practice: see Practice's TEST_PLAN P3 (no practice keys in the editor,
       state kept after).
