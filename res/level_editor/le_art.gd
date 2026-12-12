@@ -937,10 +937,29 @@ static func _art_block(lines: PackedStringArray) -> Array:
 	return []
 
 
+# Public version: read as JSON, not with str_to_var (which can make objects, so
+# a mod may not use it). Godot writes this block (a Dictionary of strings,
+# numbers, bools, arrays and dictionaries, the same as the library's JSON
+# index) in a form JSON reads; anything else in it makes it unreadable (null),
+# and the level is left alone.
 static func _block_dict(lines: PackedStringArray, b: Array) -> Variant:
 	var src := "\n".join(lines.slice(int(b[0]), int(b[1])))
-	var v = str_to_var(src.substr(_ART_KEY.length()))
-	return v if v is Dictionary else null
+	var v = JSON.parse_string(src.substr(_ART_KEY.length()))
+	return _whole_numbers(v) if v is Dictionary else null
+
+
+# JSON reads every number as a float; the block's counts (w, h, v) were ints.
+# Whole numbers go back to ints, so a rewritten block reads as Godot wrote it.
+static func _whole_numbers(v: Variant) -> Variant:
+	if v is Dictionary:
+		for k in v.keys():
+			v[k] = _whole_numbers(v[k])
+	elif v is Array:
+		for i in v.size():
+			v[i] = _whole_numbers(v[i])
+	elif v is float and is_finite(v) and v == floorf(v) and absf(v) < 9007199254740992.0:
+		return int(v)
+	return v
 
 
 # The art a level file holds: {id: entry}.

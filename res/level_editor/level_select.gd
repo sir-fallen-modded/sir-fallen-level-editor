@@ -12,7 +12,6 @@ extends Control
 
 const Thumbs = preload("res://level_editor/le_thumbs.gd")
 const Online = preload("res://level_editor/le_online.gd")
-const Updater = preload("res://level_editor/le_update.gd")   # CUSTOM BUILD: game updates (0.2.1)
 const LEVEL_DIR := "user://le_levels/"
 const GAME_DIR := "res://levels"
 const EDITOR_SCENE := "res://level_editor/level_editor.tscn"
@@ -83,14 +82,8 @@ func _ready() -> void:
 	# The shared list is fetched as the screen opens, ready for the Browse tab.
 	if _base() != "":
 		_refresh_online()
-	# CUSTOM BUILD: is there a newer release of the game on the server? (the
-	# Update button in the header shows when there is; see le_update.gd)
-	_updater = Updater.new()
-	_updater.ui = self
-	_updater.available.connect(_on_update_available)
-	_updater.checked.connect(_on_server_checked)
-	add_child(_updater)
-	_updater.check()
+	# (Public version: no game updater here any more; the Sir Fallen Mod Manager
+	# keeps the mod up to date.)
 	# "Back to game" used to load the whole tower when pressed. Start loading it
 	# now, on another thread, so it is ready (or nearly) by the time it is wanted.
 	_dest = str(Engine.get_meta("le_return", ""))
@@ -140,9 +133,6 @@ func _process(delta: float) -> void:
 func _input(event) -> void:
 	if confirm_root != null and event.is_action_pressed("pause"):
 		get_viewport().set_input_as_handled()
-		# CUSTOM BUILD: the game update's windows close only through their buttons
-		if _updater != null and _updater.holds_popup():
-			return
 		# Esc on the download box cancels the download, not just the box
 		if _dl_bar != null and is_instance_valid(_dl_bar):
 			_cancel_download()
@@ -267,11 +257,6 @@ func _build() -> void:
 	search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	search.text_changed.connect(_on_search)
 	top.add_child(search)
-	# CUSTOM BUILD: shown when a newer release of the game is on the server
-	update_btn = _btn("Update", _on_update_pressed, GREEN)
-	update_btn.custom_minimum_size = Vector2(190, 0)
-	update_btn.visible = false
-	top.add_child(update_btn)
 	back_btn = _btn("Back to game", _on_back)
 	back_btn.custom_minimum_size = Vector2(190, 0)
 	top.add_child(back_btn)
@@ -341,21 +326,6 @@ func _build() -> void:
 	dim.color = Color(0, 0, 0, 0.8)
 	_place(dim, 0, 0, 1, 1, 0, 0, 0, 0)
 	wd_root.add_child(dim)
-
-
-# CUSTOM BUILD: game updates (le_update.gd)
-var _updater = null    # le_update.gd (untyped: its own methods are called)
-var update_btn: Button
-
-
-func _on_update_available(label: String) -> void:
-	update_btn.text = "Update to %s" % label
-	update_btn.tooltip_text = "A newer version of the game is out. Click to see what's new and update."
-	update_btn.visible = true
-
-
-func _on_update_pressed() -> void:
-	_updater.ask()
 
 
 func _set_tab(i: int) -> void:
@@ -1149,14 +1119,6 @@ func _base() -> String:
 
 # CUSTOM BUILD (0.3): once the update check knows the server's version,
 # online features are on (or stay off, for a test version newer than it)
-func _on_server_checked() -> void:
-	var was := _base()
-	_online_cfg = Online.load_cfg()
-	if _base() != was or _base() == "":
-		_refresh_user()
-		_refresh_online()
-
-
 func _refresh_online() -> void:
 	if _base() == "":
 		var why := Online.online_note()

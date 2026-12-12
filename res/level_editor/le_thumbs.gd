@@ -65,7 +65,8 @@ static func art_by(scene: String) -> String:
 			if nodes > 1:
 				break
 		elif nodes == 1 and line.begins_with("metadata/le_art_by = "):
-			var v = str_to_var(line.substr(21))
+			# Public version: JSON, not str_to_var (an Array of names)
+			var v = JSON.parse_string(line.substr(21))
 			if v is Array:
 				var names := []
 				for n in v:

@@ -22,7 +22,16 @@ var _local := {}
 
 func _ready() -> void:
 	SFCore.register_board_provider(self)
+	# Public version: the pause menu's "Level Editor" button (SPEC 3.6). Core's
+	# pause menu link has the way in (_on_level_editor_button_pressed), which
+	# closes the pause menu itself.
+	SFCore.add_pause_button("level_editor", "Level Editor", _open_level_editor, 1)
 	_load_local()
+
+
+func _open_level_editor(menu) -> void:
+	if menu != null and menu.has_method("_on_level_editor_button_pressed"):
+		menu._on_level_editor_button_pressed()
 
 
 func claims(board: String) -> bool:

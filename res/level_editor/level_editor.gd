@@ -239,7 +239,6 @@ var confirm: Control = null
 var file_dialog: FileDialog = null
 var _hud_was_hidden := false
 var _dev_mode_was = false
-var _practice_was = false
 var _previewing_music := false
 var _icon_cache: Dictionary = {}
 var _terrain_icon_cache: Dictionary = {}
@@ -284,7 +283,10 @@ func _ready() -> void:
 	GlobalTimer.timer_on = false
 	_hud_was_hidden = SFCore.hud_hidden
 	_dev_mode_was = Stats.dev_mode
-	_practice_was = PracticeMode.enabled
+	# Public version: the editor is a full-screen mod screen (SPEC 3.6). Modes
+	# (practice mode, the TAS) stand down their keys while it is open; it no
+	# longer switches Practice off itself.
+	SFCore.begin_exclusive("level_editor")
 	# Coming back from playing a level: its music must not carry on in here.
 	for tw in Sounds.sound_tween_array:
 		if tw != null and tw.is_valid():
@@ -328,10 +330,9 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	SFCore.hud_hidden = _hud_was_hidden
-	# Alt and the backtick key are polled by PracticeMode, so they can still
-	# toggle dev / practice mode here (invisibly, with the HUD off). Put both back.
+	SFCore.end_exclusive("level_editor")
+	# Teleport (dev) mode is the game's Stats.dev_mode: put it back as it was.
 	Stats.dev_mode = _dev_mode_was
-	PracticeMode.enabled = _practice_was
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	_free_clip()
 	if _previewing_music:
@@ -397,10 +398,8 @@ func _build_world() -> void:
 func _process(delta: float) -> void:
 	# The TAS / FPS / practice HUD has no use here. Forced every frame because H
 	SFCore.hud_hidden = true
-	# The backtick key (quick Play here) also toggles practice mode, which
-	# polls the key itself. No practice mode in the editor; restored on exit.
-	PracticeMode.enabled = false
-	SFCore.hud_hidden = true
+	# (The backtick key is quick Play here: Practice ignores its keys while the
+	# editor is open, SFCore.begin_exclusive in _ready.)
 	if _bad_t > 0.0:
 		_bad_t -= delta
 		overlay.queue_redraw()
@@ -5074,7 +5073,6 @@ func _show_hidden_mode() -> void:
 var hidden_shown := true
 var hidden_show_btn: Button = null
 var _hid_key := ""
-var _hid_scripts := {}
 var _hid_mv = null    # the marks layer's view (see _locked_hidden_wall)
 
 
@@ -5105,20 +5103,11 @@ func _locked_hidden_wall(node, layer: int, cell: Vector2i) -> bool:
 	return d != null and d.get_collision_polygons_count(0) > 0
 
 
-# A script for the editor's (script-less) copy of a tile layer that draws
+# The scripts for the editor's (script-less) copy of a tile layer that draw
 # the given cells see-through: {layer: {cell: true}} on a TileMap, {cell:
-# true} on a TileMapLayer.
-func _hid_script(on_tilemap: bool) -> GDScript:
-	var k := "map" if on_tilemap else "layer"
-	if not _hid_scripts.has(k):
-		var gs := GDScript.new()
-		if on_tilemap:
-			gs.source_code = "extends TileMap\nvar le_hide := {}\n\nfunc _use_tile_data_runtime_update(layer: int, coords: Vector2i) -> bool:\n\treturn le_hide.has(layer) and le_hide[layer].has(coords)\n\nfunc _tile_data_runtime_update(_layer: int, _coords: Vector2i, tile_data: TileData) -> void:\n\ttile_data.modulate.a = 0.0\n"
-		else:
-			gs.source_code = "extends TileMapLayer\nvar le_hide := {}\n\nfunc _use_tile_data_runtime_update(coords: Vector2i) -> bool:\n\treturn le_hide.has(coords)\n\nfunc _tile_data_runtime_update(_coords: Vector2i, tile_data: TileData) -> void:\n\ttile_data.modulate.a = 0.0\n"
-		gs.reload()
-		_hid_scripts[k] = gs
-	return _hid_scripts[k]
+# true} on a TileMapLayer. Public version: real files (they were made at run
+# time from text, which a mod may not do): le_hide_map.gd, le_hide_layer.gd,
+# set in _apply_hidden_view.
 
 
 # Makes the hidden wall blocks see-through in the editor's view (or shows
@@ -5154,7 +5143,10 @@ func _apply_hidden_view() -> void:
 		if tv.get_script() == null:
 			if want.is_empty():
 				continue
-			tv.set_script(_hid_script(tv is TileMap))
+			if tv is TileMap:
+				tv.set_script(preload("res://level_editor/le_hide_map.gd"))
+			else:
+				tv.set_script(preload("res://level_editor/le_hide_layer.gd"))
 		if tv is TileMap:
 			tv.set("le_hide", want)
 		else:
@@ -5548,7 +5540,10 @@ func _save_preset(shown_name: String) -> void:
 	if err != OK:
 		_toast("Could not write %s (error %d)." % [path, err])
 		return
-	ps.take_over_path(path)
+	# Public version: the next load(path) gets the file just written. Read back
+	# into the cache (CACHE_MODE_REPLACE) instead of take_over_path, which a mod
+	# may not use.
+	ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_REPLACE)
 	# its picture for the preset list
 	var origin: Vector2 = g["origin"]
 	var img = await _shoot(Rect2(origin, Vector2(g["size"]) * TILE).grow(2.0), 192)
@@ -8121,8 +8116,11 @@ func _write_scene(path: String, note: Array) -> String:
 		_size_wait = 0.0
 		if size_bar != null:
 			_show_size()
-	ps.take_over_path(path)
-	var chk = ps.instantiate()
+	# Public version: read the file back into the cache (CACHE_MODE_REPLACE), so
+	# the next load(path) gets it, and check that copy (take_over_path, which a
+	# mod may not use, checked the packed scene in memory instead).
+	var back = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_REPLACE)
+	var chk = back.instantiate() if back is PackedScene else null
 	if chk == null:
 		note.append("WARNING: the saved level did not load back")
 	else:

@@ -3,13 +3,16 @@ extends RefCounted
 # Browse tab). See level_server/README.md for the server.
 #
 # This is the only place the level editor talks to the network, and only to the
-# level server at SERVER below. Nothing here touches Steam.
+# level server the Sir Fallen Mod Manager uses. Nothing here touches Steam.
 
-# The level server on Frogorian's Pi ("computa"), on its public Tailscale Funnel
-# address, so it works for anyone with this copy of the game, no Tailscale
-# needed. The server only answers requests that carry GAME_KEY; this copy is
-# only handed to friends, so they get in and nobody else does.
-const SERVER := "https://computa.taildbdf60.ts.net:8443"
+# Public version: the level server is the mod manager's server, from the launch
+# file (SFCore.server_url(), SPEC 3.1): the live edition's is the server on
+# Frogorian's Pi, the next edition's is a local test server (http://127.0.0.1:8790).
+# "" (no server, or an old launch file) = online features are off. The live
+# server only answers requests that carry GAME_KEY; a local one needs no key.
+static func server_url() -> String:
+	return SFCore.server_url()
+
 # Mod build: its own key. The Pi refuses the standalone editor's old key, so
 # everyone plays through the Sir Fallen Mod Manager.
 const GAME_KEY := "e44f8645724b614719d174fa7cbf6585"
@@ -43,6 +46,9 @@ const THUMB_DIR := "user://le_levels/.thumbs/"
 # Resource types that carry code of their own (same list as the server's).
 const CODE_TYPES := ["GDScript", "CSharpScript", "Script", "GDExtension", "NativeScript",
 	"VisualScript", "JavaScriptBridge", "JavaScriptObject"]
+# The characters Python's str.splitlines() breaks lines at, besides "\n"
+# (the server reads levels with it): CR, VT, FF, FS, GS, RS, NEL, LS, PS.
+const SPLITLINES_BREAKS := [0x0d, 0x0b, 0x0c, 0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x2029]
 
 
 static func load_cfg() -> Dictionary:
@@ -54,7 +60,7 @@ static func load_cfg() -> Dictionary:
 	# CUSTOM BUILD (0.3): no server for a copy newer than the server's release
 	# (a test version): Browse, uploads, downloads, likes, comments and
 	# leaderboard times all go by this, so none of them reach the server
-	out["server"] = SERVER if online_allowed() else ""
+	out["server"] = server_url() if online_allowed() else ""
 	return out
 
 
@@ -67,6 +73,8 @@ static func load_cfg() -> Dictionary:
 # reads the signed release notice), and is kept in SERVER_VER so the game
 # knows it before checking again. Until the server has been asked once,
 # online features wait.
+# (Mod build: always allowed, see online_allowed. Public version: the update
+# check, le_update.gd, is gone: the mod manager keeps the mod up to date.)
 const SERVER_VER := "user://le_server_version.cfg"
 
 
@@ -185,42 +193,68 @@ static func base_url(server: String) -> String:
 	return s
 
 
-static func _attr(line: String, key: String) -> String:
-	var i := line.find(" " + key + "=\"")
-	if i < 0:
-		return ""
-	i += key.length() + 3
-	var j := line.find("\"", i)
-	return line.substr(i, j - i) if j >= i else ""
-
-
 # Why this level can't be used, or "" if it's fine. A level is a Godot scene,
 # and a scene can bring code with it. The game's own scripts are trusted;
 # built-in scripts, script-like resources and files from outside the game are
 # not. The server runs the same check on upload; this runs it again on
 # download, because the server is only as trustworthy as whoever can reach it.
+#
+# Public version: the server's stricter check (sf-level-server/server.py,
+# scene_problem), line for line. A resource tag must be plain name="value"
+# pairs on one line, the way Godot writes them. Godot also reads tags split
+# over lines, values written with escapes ("\u0047DScript") or as other kinds
+# of value (&"GDScript"), and repeated names; those could hide a script from
+# the check, and the editor never writes them, so they are refused. On top of
+# the server's check, this one also refuses: a resource tag after other text
+# on its line (Godot reads a tag anywhere a property may start), the text
+# script/source anywhere on a line, a mod's own scripts (res://sfmods/), and
+# files this copy of the game doesn't have.
 static func scene_problem(text: String) -> String:
 	if not text.begins_with("[gd_scene"):
 		return "it isn't a Godot scene"
-	for line in text.split("\n"):
-		if line.begins_with("[ext_resource") or line.begins_with("[sub_resource"):
-			var type := _attr(line, "type")
-			if line.begins_with("[sub_resource"):
+	# Godot skips every character up to the space (code 32) between a scene
+	# file's words, so those count as spaces before and inside a tag's name.
+	var tag_start := RegEx.create_from_string("^\\[[\\x01-\\x20]*(ext_resource|sub_resource)\\b")
+	var tag_any := RegEx.create_from_string("\\[[\\x01-\\x20]*(ext_resource|sub_resource)\\b")
+	var plain := RegEx.create_from_string("^\\[\\s*(ext_resource|sub_resource)((?:\\s+\\w+\\s*=\\s*\"[^\"\\\\]*\")*)\\s*\\]$")
+	var attr_re := RegEx.create_from_string("(\\w+)\\s*=\\s*\"([^\"]*)\"")
+	# the server splits lines with Python's splitlines(): these break a line too
+	for c in SPLITLINES_BREAKS:
+		text = text.replace(char(c), "\n")
+	for raw in text.split("\n"):
+		var line := raw.strip_edges()
+		if line == "[" or tag_start.search(line) != null:
+			var m := plain.search(line)
+			if m == null:
+				return "it has a resource line the check can't read"
+			var kind := m.get_string(1)
+			var pairs := attr_re.search_all(m.get_string(2))
+			var attrs := {}
+			for pm in pairs:
+				attrs[pm.get_string(1)] = pm.get_string(2)
+			if attrs.size() != pairs.size():
+				return "it has a resource line the check can't read"
+			var type := str(attrs.get("type", ""))
+			if kind == "sub_resource":
 				if CODE_TYPES.has(type):
 					return "it contains a built-in script"
 				continue
 			if type == "GDExtension" or type == "CSharpScript":
 				return "it refers to native code"
-			var path := _attr(line, "path")
+			var path := str(attrs.get("path", ""))
 			if not path.begins_with("res://"):
 				return "it refers to a file outside the game"
 			if path.contains("..") or path.begins_with("res://custom_levels") or path.begins_with("res://addons"):
 				return "it refers to a file that isn't part of the game"
+			if path.begins_with("res://sfmods/"):
+				return "it refers to a mod's own file (%s)" % path
 			if type == "Script" and not path.ends_with(".gd"):
 				return "it refers to an unknown kind of script"
 			if not ResourceLoader.exists(path):
 				return "it needs a file this copy of the game doesn't have (%s)" % path
-		elif line.begins_with("script/source"):
+		elif tag_any.search(line) != null:
+			return "it has a resource line the check can't read"
+		elif line.contains("script/source"):
 			return "it contains a built-in script"
 	return ""
 
