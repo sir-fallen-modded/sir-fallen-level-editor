@@ -224,8 +224,8 @@ static func base_url(server: String) -> String:
 #     mounts (any res:// top folder whose name starts with "sf": mods' own
 #     files, resource packs, the loader itself).
 # On top of the server's check, this one also refuses files this copy of the
-# game doesn't have, and an ext_resource whose uid the game knows but that
-# points to another file than its path= (Godot loads the uid's file).
+# game doesn't have, and an ext_resource whose uid the game knows and names a
+# file the check would refuse (Godot loads the uid's file, not path=).
 static func scene_problem(text: String) -> String:
 	if not text.begins_with("[gd_scene"):
 		return "it isn't a Godot scene"
@@ -350,6 +350,31 @@ static func _tag_problem(line: String, plain: RegEx, attr_re: RegEx) -> String:
 	if type == "GDExtension" or type == "CSharpScript":
 		return "it refers to native code"
 	var path := str(attrs.get("path", ""))
+	var problem := _path_problem(path, type)
+	if problem != "":
+		return problem
+	# Godot loads a uid it knows from the uid's path, not from path=. That
+	# path gets the same checks. It may differ from path= in a level saved
+	# before the game moved a file (DESIGN.md "Old levels and moved game
+	# files": levels/challenges/challenge.gd is now levels/sub_levels/): the
+	# uid then names the file's new place, which is fine.
+	var load_path := path
+	if attrs.has("uid"):
+		var id := ResourceUID.text_to_id(str(attrs["uid"]))
+		if id != ResourceUID.INVALID_ID and ResourceUID.has_id(id):
+			load_path = ResourceUID.get_id_path(id)
+			if load_path != path:
+				problem = _path_problem(load_path, type)
+				if problem != "":
+					return "its uid points to another file than %s, and %s" % [path, problem.trim_prefix("it ")]
+	if not ResourceLoader.exists(load_path):
+		return "it needs a file this copy of the game doesn't have (%s)" % load_path
+	return ""
+
+
+# Why a level may not load this res:// path (path= of an ext_resource, or the
+# path its uid names), or "".
+static func _path_problem(path: String, type: String) -> String:
 	if not path.begins_with("res://"):
 		return "it refers to a file outside the game"
 	if path.begins_with("res://sfmods/"):
@@ -365,13 +390,6 @@ static func _tag_problem(line: String, plain: RegEx, attr_re: RegEx) -> String:
 		return "it refers to a file that isn't part of the game"
 	if type == "Script" and not path.ends_with(".gd"):
 		return "it refers to an unknown kind of script"
-	# Godot loads a uid it knows from the uid's path, not from path=.
-	if attrs.has("uid"):
-		var id := ResourceUID.text_to_id(str(attrs["uid"]))
-		if id != ResourceUID.INVALID_ID and ResourceUID.has_id(id) and ResourceUID.get_id_path(id) != path:
-			return "its uid points to another file than %s" % path
-	if not ResourceLoader.exists(path):
-		return "it needs a file this copy of the game doesn't have (%s)" % path
 	return ""
 
 

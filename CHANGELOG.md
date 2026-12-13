@@ -25,9 +25,10 @@
     strings, `script/source` written with escapes or spaces, strings that never
     end, NUL characters, and files in any `res://` top folder starting with
     `sf` (mods, resource packs and the mod loader). Only this copy of the game
-    can do two checks: the file must exist, and an `ext_resource` whose `uid=`
-    the game knows must point to the same file as its `path=` (Godot loads the
-    uid's file).
+    can do two checks: the file must exist, and for an `ext_resource` whose
+    `uid=` the game knows, the uid's file (the one Godot loads) gets the same
+    path checks as `path=`. A uid naming another game file than `path=` is
+    fine: levels saved before the game moved a file have that.
   - The old game updater (`le_update.gd`, its Update button) is gone: the mod
     manager keeps the mod up to date.
   - `items/le_ball_top.gd` (the jumpable cannonball's top) moved to Core, whose

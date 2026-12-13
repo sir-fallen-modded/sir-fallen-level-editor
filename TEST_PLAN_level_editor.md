@@ -83,10 +83,17 @@ Each one must say "Not downloaded: ..." and nothing runs.
       check can't read").
 - [ ] An `ext_resource` line with `path="res://sfpacks/x/a.png"`: refused
       ("isn't part of the game").
-- [ ] uid check: in an ext_resource line, keep the game's `uid="uid://..."`
-      but change `path=` to another real game file of the same type (for
-      example swap two item scenes' paths): refused ("its uid points to
-      another file than ..."). With the right path again: downloads fine.
+- [ ] uid check (rule changed in Wave 3 review, 2026-12-12): Godot loads an
+      ext_resource from its uid's file when the game knows the uid, so the
+      check now runs the path rules on that file too, instead of refusing any
+      uid that names another file than `path=`. An older level that uses a
+      moved game file (made before the game moved
+      `levels/challenges/challenge.gd` to `levels/sub_levels/`): downloads and
+      plays. In an ext_resource line, keep the game's `uid="uid://..."` but
+      change `path=` to another real game file of the same type (swap two
+      item scenes' paths): downloads, and the level shows the uid's item
+      (not the one `path=` names). (Refused only when the uid's file is one the
+      check refuses, e.g. under `res://addons/`: hard to set up by hand.)
 - [ ] Speed: download a big level (a picture background or its own mp3).
       The check adds no noticeable wait.
 - [ ] Ctrl+S then Share (upload) a normal level: not refused by the editor's
