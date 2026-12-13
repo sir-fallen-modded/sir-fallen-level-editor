@@ -55,6 +55,38 @@ const SPLITLINES_BREAKS := [0x0d, 0x0b, 0x0c, 0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x
 # every top folder whose name starts with "sf" instead (the game has none, and
 # mods may not write the loader's folder name, not even in a string).
 const NOT_GAME := ["res://custom_levels", "res://addons"]
+# The kinds of object a level may have (a [node] line's type=, a
+# [sub_resource]'s type=): the server's NODE_TYPES and SUB_RESOURCE_TYPES,
+# change them together. What the game's own levels and items use and what this
+# editor writes; anything else is refused, so a level can't bring in objects
+# that reach outside the game (HTTPRequest) or call functions by name
+# (AnimationPlayer's method tracks). Nodes made from a game scene (instance=)
+# have no type= and are the game's own.
+const NODE_TYPES := ["Node", "Node2D", "Marker2D", "Label", "RichTextLabel", "Sprite2D",
+	"AnimatedSprite2D", "CollisionShape2D", "CollisionPolygon2D", "Area2D", "StaticBody2D",
+	"AnimatableBody2D", "RigidBody2D", "CharacterBody2D", "TileMap", "TileMapLayer",
+	"TextureRect", "ColorRect", "Panel", "Control", "HBoxContainer", "VBoxContainer",
+	"CenterContainer", "MarginContainer", "Timer", "ParallaxBackground", "ParallaxLayer",
+	"Parallax2D", "PointLight2D", "VisibleOnScreenNotifier2D", "RemoteTransform2D",
+	"RayCast2D", "GPUParticles2D", "CPUParticles2D", "Camera2D", "AudioStreamPlayer",
+	"AudioStreamPlayer2D", "CanvasLayer", "NavigationAgent2D", "Polygon2D", "Line2D",
+	"Path2D", "PathFollow2D"]
+const SUB_RESOURCE_TYPES := ["RectangleShape2D", "CircleShape2D", "CapsuleShape2D",
+	"ConvexPolygonShape2D", "ConcavePolygonShape2D", "SegmentShape2D", "SeparationRayShape2D",
+	"WorldBoundaryShape2D", "AtlasTexture", "ImageTexture", "Image", "SpriteFrames", "TileSet",
+	"TileSetAtlasSource", "TileMapPattern", "PhysicsMaterial", "Gradient", "GradientTexture1D",
+	"GradientTexture2D", "Curve", "CurveTexture", "CanvasItemMaterial",
+	"ParticleProcessMaterial", "StyleBoxFlat", "StyleBoxEmpty", "StyleBoxTexture",
+	"LabelSettings", "OccluderPolygon2D"]
+# A [node] line the check can read (the server's _PLAIN_NODE): one line, only
+# the attributes Godot 4.7 writes for a node, in their plain forms, each at
+# most once.
+const _STR := "\"[^\"\\\\\\x00-\\x1f]*\""
+const _NODE_ATTR := "(name|type|parent|index|owner) *= *(" + _STR + ")" \
+	+ "|(unique_id) *= *(-?[0-9]+)" \
+	+ "|(instance) *= *(ExtResource\\( *" + _STR + " *\\))" \
+	+ "|(groups) *= *(\\[(?: *" + _STR + "(?: *, *" + _STR + ")*)? *\\])" \
+	+ "|(node_paths) *= *(PackedStringArray\\((?: *" + _STR + "(?: *, *" + _STR + ")*)? *\\))"
 
 
 static func load_cfg() -> Dictionary:
@@ -300,7 +332,7 @@ static func _token_problem(text: String, plain: RegEx, attr_re: RegEx, source: R
 			var j := _skip_space(text, i + 1)
 			var w := word.search(text, j)
 			var tag := w.get_string() if w != null and w.get_start() == j else ""
-			if tag == "ext_resource" or tag == "sub_resource":
+			if tag == "ext_resource" or tag == "sub_resource" or tag == "node":
 				# A tag the loader acts on: it must be its whole line, plain.
 				var start := 0 if i == 0 else text.rfind("\n", i - 1) + 1
 				if text.substr(start, i - start).replace(" ", "").replace("\t", "") != "":
@@ -332,6 +364,8 @@ static func _token_problem(text: String, plain: RegEx, attr_re: RegEx, source: R
 # Why this resource tag (one whole line) is refused, or "" (the server's
 # _tag_problem, plus the checks only this copy of the game can do).
 static func _tag_problem(line: String, plain: RegEx, attr_re: RegEx) -> String:
+	if RegEx.create_from_string("\\A\\[ *node(?![A-Za-z0-9_])").search(line) != null:
+		return _node_problem(line)
 	var m := plain.search(line)
 	if m == null:
 		return "it has a resource line the check can't read"
@@ -346,6 +380,8 @@ static func _tag_problem(line: String, plain: RegEx, attr_re: RegEx) -> String:
 	if kind == "sub_resource":
 		if CODE_TYPES.has(type):
 			return "it contains a built-in script"
+		if not SUB_RESOURCE_TYPES.has(type):
+			return "it has a kind of object levels can't have (%s)" % type
 		return ""
 	if type == "GDExtension" or type == "CSharpScript":
 		return "it refers to native code"
@@ -369,6 +405,28 @@ static func _tag_problem(line: String, plain: RegEx, attr_re: RegEx) -> String:
 					return "its uid points to another file than %s, and %s" % [path, problem.trim_prefix("it ")]
 	if not ResourceLoader.exists(load_path):
 		return "it needs a file this copy of the game doesn't have (%s)" % load_path
+	return ""
+
+
+# Why this [node] line (one whole line) is refused, or "" (the server's
+# _node_problem).
+static func _node_problem(line: String) -> String:
+	var plain := RegEx.create_from_string("\\A\\[ *node((?: +(?:" + _NODE_ATTR + "))*) *\\]\\z")
+	var m := plain.search(line)
+	if m == null:
+		return "it has a node line the check can't read"
+	var attrs := {}
+	for a in RegEx.create_from_string(_NODE_ATTR).search_all(m.get_string(1)):
+		for k in [1, 3, 5, 7, 9]:
+			if a.get_start(k) >= 0:
+				var key := a.get_string(k)
+				if attrs.has(key):
+					return "it has a node line the check can't read"
+				attrs[key] = a.get_string(k + 1)
+				break
+	var type := str(attrs.get("type", "\"\"")).substr(1).trim_suffix("\"")
+	if type != "" and not NODE_TYPES.has(type):
+		return "it has a kind of object levels can't have (%s)" % type
 	return ""
 
 

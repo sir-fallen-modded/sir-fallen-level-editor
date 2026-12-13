@@ -37,3 +37,6 @@
   - `sync.json` (the friends-test copy rules from the level editor fork) is
     gone: this repo is the source now. It is in the git history.
   - `scan_allow.json` proposes the two HTTP allow entries (level server).
+  - Shared levels may only have the kinds of object the game's levels and
+    the editor use (HTTPRequest, AnimationPlayer and the like are refused,
+    same list as the level server), and their node lines must be plain.
