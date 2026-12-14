@@ -29,8 +29,9 @@ const CFG := "user://le_online.cfg"    # your username + its token
 # part (0.2.1, 0.2.2, ...); 0.3, 0.4 ... are for big changes, 1.0 is the full
 # release. Levels from before versions existed count as 0.
 const EDITOR_VERSION := "1.0.0"
-# Mod build: the last standalone editor. Levels made with it play the same here.
-const LAST_STANDALONE := "0.3.2"
+# Mod build: levels made with the 0.3 editors (0.3, 0.3.1, 0.3.2: the
+# friends test) play the same here, so they get no warning.
+const PLAYS_SAME_FROM := "0.3"
 
 # The biggest level file the server accepts (its MAX_SCENE in level_server/
 # server.py: change both together). The editor's size bar and the upload
@@ -186,7 +187,7 @@ static func compare_versions(a: String, b: String) -> int:
 static func version_note(text: String) -> String:
 	var v := level_version(text)
 	var c := compare_versions(v, EDITOR_VERSION)
-	if c < 0 and compare_versions(v, LAST_STANDALONE) < 0:
+	if c < 0 and compare_versions(v, PLAYS_SAME_FROM) < 0:
 		return "This level was made with an older version of the level editor (version %s; this copy is version %s). Parts of it may not work properly." % [version_text(v), version_text(EDITOR_VERSION)]
 	if c > 0:
 		return "This level was made with a newer version of the level editor (version %s; this copy is version %s). Update the game: parts of it may not work here." % [version_text(v), version_text(EDITOR_VERSION)]
