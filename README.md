@@ -71,7 +71,7 @@ test they were copied from Frogorian's level editor fork with `sfmod sync`; that
 ## Contributing and rules
 
 [CONTRIBUTING.md](CONTRIBUTING.md). Every listed mod follows the
-[mod rules](../../sf-mods-index/MOD_RULES.md).
+[mod rules](../../sf-mod-manager/index/MOD_RULES.md).
 
 ## Licence
 
