@@ -10,8 +10,8 @@ Repo: https://github.com/sir-fallen-modded/sir-fallen-level-editor
 - Pick **Level Editor** in the pause menu. That opens the level select screen:
   start a new level, edit one of yours, or browse and play levels other players
   have shared.
-- Shared levels have likes, comments and their own leaderboards, on the level
-  server (sf-level-server).
+- Shared levels have likes, comments and their own leaderboards, on the
+  project's level server.
 - Leaderboards of your own levels are kept on your PC.
 - In the manager, this mod's settings have **Import levels from the standalone
   Level Editor**: your levels, downloaded levels, custom art, TAS movies and
@@ -23,9 +23,8 @@ the full list is under **Controls** inside the editor.
 ## Online
 
 - Browse, uploads, likes, comments and shared-level boards talk to the level
-  server the manager uses (`ModAPI.server_url()`, from the launch file): the
-  live server for the released manager, a local `sf-level-server` for the
-  `next` edition. No server = online features are off.
+  server the manager uses (`ModAPI.server_url()`, from the launch file). No
+  server = online features are off.
 - Levels are Godot scenes. The server refuses any level that carries code, and
   the game checks every downloaded level again.
 - A run with the TAS, practice or teleport mode on at any point is never sent.
@@ -48,9 +47,8 @@ From `../../sf-sdk` (see its README for setup):
 ```
 
 To try a change in the game, add this folder in the manager with **Add mod
-folder**. Modded play has its own save (see "Testing in the game safely" in
-[sf-sdk/CONTRIBUTING.md](https://github.com/sir-fallen-modded/sf-sdk/blob/main/CONTRIBUTING.md)). For online features,
-run a local `sf-level-server`.
+folder**. Modded play uses your real save (see "Testing in the game safely"
+in [sf-sdk/CONTRIBUTING.md](https://github.com/sir-fallen-modded/sf-sdk/blob/main/CONTRIBUTING.md)).
 
 This repo is the source of the mod: change the files here. (In the friends
 test they were copied from Frogorian's level editor fork with `sfmod sync`; that
@@ -65,7 +63,7 @@ test they were copied from Frogorian's level editor fork with `sfmod sync`; that
   instead of `take_over_path`, art data is read as JSON, and the old game
   updater is gone. `scan_allow.json` proposes the two HTTP entries (the level
   server) for review.
-- Not yet tested in the game: see [TEST_PLAN_level_editor.md](TEST_PLAN_level_editor.md).
+- Tested in the game.
 - Version stays `1.0.0` until the public release.
 
 ## Contributing and rules

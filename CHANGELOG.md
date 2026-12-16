@@ -11,7 +11,7 @@
     (`ModAPI.begin_exclusive`): Practice and the TAS stand down their keys.
     It no longer switches Practice off itself.
   - Talks to the manager's level server (`ModAPI.server_url()`) instead of a
-    built-in address, so the test edition uses a local server.
+    built-in address.
   - No code made at run time: the hidden-wall view scripts are real files
     (`le_hide_map.gd`, `le_hide_layer.gd`); a saved level or preset is read
     back with `ResourceLoader` (cache replace) instead of `take_over_path`;
