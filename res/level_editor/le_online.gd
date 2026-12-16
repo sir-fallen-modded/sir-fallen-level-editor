@@ -6,12 +6,12 @@ extends RefCounted
 # level server the Sir Fallen Mod Manager uses. Nothing here touches Steam.
 
 # Public version: the level server is the mod manager's server, from the launch
-# file (SFCore.server_url(), SPEC 3.1): the live edition's is the server on
+# file (ModAPI.server_url(), SPEC 3.1): the live edition's is the server on
 # Frogorian's Pi, the next edition's is a local test server (http://127.0.0.1:8790).
 # "" (no server, or an old launch file) = online features are off. The live
 # server only answers requests that carry GAME_KEY; a local one needs no key.
 static func server_url() -> String:
-	return SFCore.server_url()
+	return ModAPI.server_url()
 
 # Mod build: its own key. The Pi refuses the standalone editor's old key, so
 # everyone plays through the Sir Fallen Mod Manager.

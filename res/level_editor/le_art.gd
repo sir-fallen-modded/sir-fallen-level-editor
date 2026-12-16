@@ -1227,7 +1227,7 @@ static func object_sheet(path: String) -> Variant:
 	var extra := []
 	var sc = inst.get_script()
 	if sc is Script:
-		for v in preload("res://sfmods/core/export_compat.gd").script_constants(sc).values():   # Mod build: through Core's extensions
+		for v in preload("res://sfmods/modapi/export_compat.gd").script_constants(sc).values():   # Mod build: through Mod API's extensions
 			extra.append(v)
 	for pr in inst.get_property_list():
 		if int(pr.get("usage", 0)) & PROPERTY_USAGE_SCRIPT_VARIABLE:

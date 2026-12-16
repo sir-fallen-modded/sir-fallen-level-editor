@@ -1,4 +1,4 @@
 [
-  { "key": "net.http:level_editor/level_select.gd:*", "by": "frogorian", "why": "Browse tab: lists, downloads, uploads, likes, comments and times, only to the mod manager's level server (SFCore.server_url(), le_online.gd)." },
-  { "key": "net.http:sfmods/level_editor/le_boards.gd:*", "by": "frogorian", "why": "Leaderboards of shared levels, on the same level server (SFCore.server_url())." }
+  { "key": "net.http:level_editor/level_select.gd:*", "by": "frogorian", "why": "Browse tab: lists, downloads, uploads, likes, comments and times, only to the mod manager's level server (ModAPI.server_url(), le_online.gd)." },
+  { "key": "net.http:sfmods/level_editor/le_boards.gd:*", "by": "frogorian", "why": "Leaderboards of shared levels, on the same level server (ModAPI.server_url())." }
 ]

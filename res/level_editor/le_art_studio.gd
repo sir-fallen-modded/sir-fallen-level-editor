@@ -943,8 +943,8 @@ func _scan_tscn(dir: String, out: Array) -> void:
 	var da := DirAccess.open(dir)
 	if da == null:
 		return
-	# Mod build: in the exported game a scene is listed as x.tscn.remap (Core's ExportCompat).
-	for f in preload("res://sfmods/core/export_compat.gd").scene_files(da):
+	# Mod build: in the exported game a scene is listed as x.tscn.remap (Mod API's ExportCompat).
+	for f in preload("res://sfmods/modapi/export_compat.gd").scene_files(da):
 		if f.ends_with(".tscn"):
 			out.append(dir.path_join(f))
 	for sub in da.get_directories():
@@ -954,7 +954,7 @@ func _scan_tscn(dir: String, out: Array) -> void:
 
 func _spike_image(i: int) -> Variant:
 	var sc = load("res://items/spikes.gd")
-	var arr = preload("res://sfmods/core/export_compat.gd").script_constants(sc).get("sprites") if sc != null else null   # Mod build: Core extends spikes.gd
+	var arr = preload("res://sfmods/modapi/export_compat.gd").script_constants(sc).get("sprites") if sc != null else null   # Mod build: Mod API extends spikes.gd
 	if not (arr is Array) or i < 0 or i >= arr.size() or not (arr[i] is Texture2D):
 		return null
 	var img: Image = arr[i].get_image()

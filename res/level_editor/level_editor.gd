@@ -281,12 +281,12 @@ func _ready() -> void:
 	get_tree().paused = false
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	GlobalTimer.timer_on = false
-	_hud_was_hidden = SFCore.hud_hidden
+	_hud_was_hidden = ModAPI.hud_hidden
 	_dev_mode_was = Stats.dev_mode
 	# Public version: the editor is a full-screen mod screen (SPEC 3.6). Modes
 	# (practice mode, the TAS) stand down their keys while it is open; it no
 	# longer switches Practice off itself.
-	SFCore.begin_exclusive("level_editor")
+	ModAPI.begin_exclusive("level_editor")
 	# Coming back from playing a level: its music must not carry on in here.
 	for tw in Sounds.sound_tween_array:
 		if tw != null and tw.is_valid():
@@ -329,8 +329,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	SFCore.hud_hidden = _hud_was_hidden
-	SFCore.end_exclusive("level_editor")
+	ModAPI.hud_hidden = _hud_was_hidden
+	ModAPI.end_exclusive("level_editor")
 	# Teleport (dev) mode is the game's Stats.dev_mode: put it back as it was.
 	Stats.dev_mode = _dev_mode_was
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
@@ -397,9 +397,9 @@ func _build_world() -> void:
 
 func _process(delta: float) -> void:
 	# The TAS / FPS / practice HUD has no use here. Forced every frame because H
-	SFCore.hud_hidden = true
+	ModAPI.hud_hidden = true
 	# (The backtick key is quick Play here: Practice ignores its keys while the
-	# editor is open, SFCore.begin_exclusive in _ready.)
+	# editor is open, ModAPI.begin_exclusive in _ready.)
 	if _bad_t > 0.0:
 		_bad_t -= delta
 		overlay.queue_redraw()
@@ -754,7 +754,7 @@ func _mark_overridden_instances(path: String) -> void:
 	# Mod build: the game's own scenes are binary in the exported game, so the
 	# overrides come from the scene's SceneState instead of its text.
 	if path.begins_with("res://"):
-		for par in preload("res://sfmods/core/export_compat.gd").override_parents(path):
+		for par in preload("res://sfmods/modapi/export_compat.gd").override_parents(path):
 			var a0 = model.get_node_or_null(NodePath(par))
 			while a0 != null and a0 != model:
 				if a0.owner == model and str(a0.scene_file_path) != "":
@@ -8480,8 +8480,8 @@ func _scan_tscn(dir: String, out: Array) -> void:
 	var da := DirAccess.open(dir)
 	if da == null:
 		return
-	# Mod build: in the exported game a scene is listed as x.tscn.remap (Core's ExportCompat).
-	for f in preload("res://sfmods/core/export_compat.gd").scene_files(da):
+	# Mod build: in the exported game a scene is listed as x.tscn.remap (Mod API's ExportCompat).
+	for f in preload("res://sfmods/modapi/export_compat.gd").scene_files(da):
 		if f.ends_with(".tscn"):
 			out.append(dir.path_join(f))
 	for sub in da.get_directories():
@@ -10739,7 +10739,7 @@ func _script_rows(n: Node) -> void:
 		_lever_rows(n)
 	if _base_of(n) == "spring":
 		# Mod build: turned sideways, a spring's launch lifts max speed (on, as
-		# before) or fades with air drag (off: Core's player, _le_spring_drag)
+		# before) or fades with air drag (off: Mod API's player, _le_spring_drag)
 		_row("Sideways launch raises max speed", _toggle(not bool(n.get_meta("le_no_speed", false)), _set_spring_speed.bind(n)))
 	if MOVERS.has(_base_of(n)) and _moves(n):
 		_row("Reverse direction", _toggle(bool(n.get_meta("le_reverse", false)), _set_reverse.bind(n)))

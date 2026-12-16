@@ -23,7 +23,7 @@ the full list is under **Controls** inside the editor.
 ## Online
 
 - Browse, uploads, likes, comments and shared-level boards talk to the level
-  server the manager uses (`SFCore.server_url()`, from the launch file): the
+  server the manager uses (`ModAPI.server_url()`, from the launch file): the
   live server for the released manager, a local `sf-level-server` for the
   `next` edition. No server = online features are off.
 - Levels are Godot scenes. The server refuses any level that carries code, and
@@ -33,8 +33,8 @@ the full list is under **Controls** inside the editor.
 ## Requirements
 
 - Sir Fallen on Steam, run through the Sir Fallen Mod Manager.
-- Sir Fallen Core 1.0.0 or newer (built into the manager). Some of the level
-  editor's game-script changes live in Core, because saved levels depend on
+- Sir Fallen Mod API 1.0.0 or newer (built into the manager). Some of the level
+  editor's game-script changes live in Mod API, because saved levels depend on
   them.
 - An internet connection for Browse and sharing.
 

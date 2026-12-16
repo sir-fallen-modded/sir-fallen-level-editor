@@ -68,7 +68,7 @@ func _ready() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	GlobalTimer.timer_on = false
-	_hud_was_hidden = SFCore.hud_hidden
+	_hud_was_hidden = ModAPI.hud_hidden
 	Engine.set_meta("le_playtest", "")
 	Engine.set_meta("le_untitled", false)
 	Thumbs.migrate_old_levels()
@@ -96,11 +96,11 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	SFCore.hud_hidden = _hud_was_hidden
+	ModAPI.hud_hidden = _hud_was_hidden
 
 
 func _process(delta: float) -> void:
-	SFCore.hud_hidden = true
+	ModAPI.hud_hidden = true
 	_update_dl_progress()
 	if _leaving and _busy:
 		return
@@ -385,8 +385,8 @@ func _scan(dir: String, out: Array) -> void:
 	var da := DirAccess.open(dir)
 	if da == null:
 		return
-	# Mod build: in the exported game a scene is listed as x.tscn.remap (Core's ExportCompat).
-	for f in preload("res://sfmods/core/export_compat.gd").scene_files(da):
+	# Mod build: in the exported game a scene is listed as x.tscn.remap (Mod API's ExportCompat).
+	for f in preload("res://sfmods/modapi/export_compat.gd").scene_files(da):
 		if f.ends_with(".tscn"):
 			out.append(dir.path_join(f))
 	for sub in da.get_directories():

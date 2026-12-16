@@ -1,6 +1,6 @@
 extends Node
 ## Level Editor: leaderboards of levels made with the editor (autoload
-## SFLevelEditorBoards). Core's GlobalSteam extension hands every board this
+## SFLevelEditorBoards). Mod API's GlobalSteam extension hands every board this
 ## claims to here, so none of them ever reaches Steam:
 ##
 ##   custom_dl_<id>...  a level from the level server: its board is on the
@@ -10,7 +10,7 @@ extends Node
 ##                      (user://local_scores.json, the standalone's file)
 ##
 ## A run with the TAS, practice mode or dev mode on at ANY point since the level
-## loaded is never sent to the server (SFCore.run_assisted()).
+## loaded is never sent to the server (ModAPI.run_assisted()).
 
 const LeOnline = preload("res://level_editor/le_online.gd")
 const LOCAL_PATH := "user://local_scores.json"
@@ -21,11 +21,11 @@ var _local := {}
 
 
 func _ready() -> void:
-	SFCore.register_board_provider(self)
-	# Public version: the pause menu's "Level Editor" button (SPEC 3.6). Core's
+	ModAPI.register_board_provider(self)
+	# Public version: the pause menu's "Level Editor" button (SPEC 3.6). Mod API's
 	# pause menu link has the way in (_on_level_editor_button_pressed), which
 	# closes the pause menu itself.
-	SFCore.add_pause_button("level_editor", "Level Editor", _open_level_editor, 1)
+	ModAPI.add_pause_button("level_editor", "Level Editor", _open_level_editor, 1)
 	_load_local()
 
 
@@ -50,7 +50,7 @@ func _me() -> int:
 	return int(_gs().get("logged_in_id"))
 
 
-# --- what Core's GlobalSteam extension calls ---------------------------------
+# --- what Mod API's GlobalSteam extension calls ---------------------------------
 
 func request_board(board: String) -> void:
 	if _server_board(board):
@@ -114,13 +114,13 @@ func _got(result: int, code: int, _headers: PackedStringArray, body: PackedByteA
 				if me_name == "" or pname != me_name:
 					sid = next_id
 					next_id += 1
-					SFCore.register_name(sid, pname)
+					ModAPI.register_name(sid, pname)
 				rows.append({"score": int(r.get("ms", 0)), "steam_id": sid, "details": [], "global_rank": rank})
 	_emit(board, kind, rows)
 
 
 func _post(board: String, ms: int) -> void:
-	if SFCore.run_assisted():
+	if ModAPI.run_assisted():
 		print("[LevelEditor] not sending %s: TAS, practice or teleport mode was on in this run" % board)
 		return
 	var cfg: Dictionary = LeOnline.load_cfg()

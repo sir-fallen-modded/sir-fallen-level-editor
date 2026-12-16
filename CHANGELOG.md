@@ -6,11 +6,11 @@
 - Updates come from the mod manager; the built-in updater is off.
 - Leaderboards of your own levels are kept on this PC; shared levels' boards stay on the level server. A run with the TAS, practice or teleport mode on at any point is never sent.
 - Public version (still 1.0.0): manifest 2, on the SF API.
-  - Adds its own "Level Editor" pause button (`SFCore.add_pause_button`).
+  - Adds its own "Level Editor" pause button (`ModAPI.add_pause_button`).
   - While the editor is open it is an exclusive screen
-    (`SFCore.begin_exclusive`): Practice and the TAS stand down their keys.
+    (`ModAPI.begin_exclusive`): Practice and the TAS stand down their keys.
     It no longer switches Practice off itself.
-  - Talks to the manager's level server (`SFCore.server_url()`) instead of a
+  - Talks to the manager's level server (`ModAPI.server_url()`) instead of a
     built-in address, so the test edition uses a local server.
   - No code made at run time: the hidden-wall view scripts are real files
     (`le_hide_map.gd`, `le_hide_layer.gd`); a saved level or preset is read
@@ -32,7 +32,7 @@
     fine: levels saved before the game moved a file have that.
   - The old game updater (`le_update.gd`, its Update button) is gone: the mod
     manager keeps the mod up to date.
-  - `items/le_ball_top.gd` (the jumpable cannonball's top) moved to Core, whose
+  - `items/le_ball_top.gd` (the jumpable cannonball's top) moved to Mod API, whose
     cannonball code loads it.
   - The main editor keys are on the mod's Mods page.
   - `sync.json` (the friends-test copy rules from the level editor fork) is

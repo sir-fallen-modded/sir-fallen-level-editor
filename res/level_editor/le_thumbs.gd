@@ -22,9 +22,9 @@ static func attr(line: String, key: String) -> String:
 
 # The level's in-game name: level_name on the scene's root node.
 static func level_name(scene: String) -> String:
-	# Mod build: the game's scenes are binary in the exported game (Core's ExportCompat).
+	# Mod build: the game's scenes are binary in the exported game (Mod API's ExportCompat).
 	if scene.begins_with("res://"):
-		return preload("res://sfmods/core/export_compat.gd").level_name(scene)
+		return preload("res://sfmods/modapi/export_compat.gd").level_name(scene)
 	var out := ""
 	var f := FileAccess.open(scene, FileAccess.READ)
 	if f == null:
@@ -160,7 +160,7 @@ static func fixup(m: Node, v: Node, is_player: bool, skin, colorblind: bool) -> 
 	var sc = m.get_script()
 	if not (arr is Array) and sc != null:
 		# "sprites" is a script constant on spikes and springs.
-		arr = preload("res://sfmods/core/export_compat.gd").script_constants(sc).get("sprites")   # Mod build: Core extends spikes.gd
+		arr = preload("res://sfmods/modapi/export_compat.gd").script_constants(sc).get("sprites")   # Mod build: Mod API extends spikes.gd
 	# spikes: texture picked by "type"
 	if spr is Sprite2D and kind is int and arr is Array and kind >= 0 and kind < arr.size() and arr[kind] is Texture2D:
 		spr.texture = arr[kind]

@@ -5,17 +5,17 @@
 Nothing here has run in the game. The agent never starts the game or Godot.
 
 What changed (see CHANGELOG.md): own pause button, exclusive screen, the
-manager's server (`SFCore.server_url()`), no run-time scripts (hidden-wall
+manager's server (`ModAPI.server_url()`), no run-time scripts (hidden-wall
 view), saved levels read back with `ResourceLoader` instead of
 `take_over_path`, art data read as JSON, a stricter download check, the game
-updater removed, `le_ball_top.gd` moved to Core.
+updater removed, `le_ball_top.gd` moved to Mod API.
 
-Use the next-edition manager with the new Core. For online steps, run a local
+Use the next-edition manager with the new Mod API. For online steps, run a local
 `sf-level-server` on `http://127.0.0.1:8790` (SPEC 13.3), no game key.
 
 ### L1. It loads (UNTESTED)
 - [ ] Turn on Level Editor only. Play. `sf_report.json`:
-      `registrations.level_editor` has `pause_button`; no SFCore warnings.
+      `registrations.level_editor` has `pause_button`; no ModAPI warnings.
 - [ ] The pause menu has "Level Editor" (after Customization, after "TAS" if
       the TAS is on), then "Mods". Pressing it opens the level select screen.
 - [ ] The level select screen has no "Update" button.
@@ -105,7 +105,7 @@ Each one must say "Not downloaded: ..." and nothing runs.
 - [ ] With the TAS on: opening the editor turns the TAS off; T does nothing in
       the editor.
 - [ ] A jumpable cannonball (cannon setting) is blue and bouncy in quick Play
-      and in the played level (`le_ball_top.gd` now comes from Core).
+      and in the played level (`le_ball_top.gd` now comes from Mod API).
 - [ ] Finish a shared level with practice mode on: the time is not sent.
 
 Fails? Send `sf_report.json` and `%APPDATA%\SirFallenModdedNext\logs\godot.log`.
