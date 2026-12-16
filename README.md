@@ -3,7 +3,6 @@
 Build your own Sir Fallen levels, play them, and share them online.
 
 A mod for the [Sir Fallen Mod Manager](https://github.com/sir-fallen-modded/sf-mod-manager/blob/main/README.md).
-Repo: https://github.com/sir-fallen-modded/sir-fallen-level-editor
 
 ## What it does
 
@@ -13,12 +12,6 @@ Repo: https://github.com/sir-fallen-modded/sir-fallen-level-editor
 - Shared levels have likes, comments and their own leaderboards, on the
   project's level server.
 - Leaderboards of your own levels are kept on your PC.
-- In the manager, this mod's settings have **Import levels from the standalone
-  Level Editor**: your levels, downloaded levels, custom art, TAS movies and
-  level-server name come over.
-
-Keys: the main ones are on the mod's page in the pause menu's **Mods** pages;
-the full list is under **Controls** inside the editor.
 
 ## Online
 
@@ -53,18 +46,6 @@ in [sf-sdk/CONTRIBUTING.md](https://github.com/sir-fallen-modded/sf-sdk/blob/mai
 This repo is the source of the mod: change the files here. (In the friends
 test they were copied from Frogorian's level editor fork with `sfmod sync`; that
 `sync.json` is gone, it is in the git history.)
-
-## Status
-
-- On the SF API (manifest 2, sf_api 2): its pause button, the exclusive
-  screen while the editor is open, and the level boards.
-- The scanner finds nothing it never allows any more: the hidden-wall view
-  scripts are real files, saved levels are read back with `ResourceLoader`
-  instead of `take_over_path`, art data is read as JSON, and the old game
-  updater is gone. `scan_allow.json` proposes the two HTTP entries (the level
-  server) for review.
-- Tested in the game.
-- Version stays `1.0.0` until the public release.
 
 ## Contributing and rules
 
