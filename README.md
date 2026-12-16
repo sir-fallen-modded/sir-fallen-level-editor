@@ -1,4 +1,4 @@
-# Level Editor
+# Sir Fallen Level Editor Mod
 
 Build your own Sir Fallen levels, play them, and share them online.
 
