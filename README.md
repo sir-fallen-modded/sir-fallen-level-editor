@@ -1,4 +1,4 @@
-# <img src="docs/icon.png" alt="" width="112" align="middle"> Sir Fallen Level Editor Mod
+<h1><img src="docs/spacer.png" alt="" width="1" height="112" align="middle">Sir Fallen Level Editor Mod<img src="docs/icon.png" alt="" width="112" align="right"></h1>
 
 Build your own Sir Fallen levels, play them, and share them online.
 
