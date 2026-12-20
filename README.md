@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/icon.png" alt="Sir Fallen Level Editor icon" width="160"></p>
+<img src="docs/icon.png" alt="Sir Fallen Level Editor icon" width="112" align="right">
 
 # Sir Fallen Level Editor Mod
 
