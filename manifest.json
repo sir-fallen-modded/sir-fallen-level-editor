@@ -2,7 +2,7 @@
   "manifest": 2,
   "id": "level_editor",
   "name": "Level Editor",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "type": "code",
   "description": "Build your own levels, play them, and share them online: Browse, likes and comments, leaderboards per level. Opens from the pause menu.",
   "authors": [

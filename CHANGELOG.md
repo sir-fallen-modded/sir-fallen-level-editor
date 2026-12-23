@@ -1,5 +1,8 @@
 # Level Editor
 
+## 1.1.1
+- Fixed: levels made with the Level Editor mod couldn't be shared ("has a kind of object levels can't have (Animation)"). Levels you already made work too.
+
 ## 1.1.0
 Needs mod manager 1.0.1 or newer (it updates itself when it starts).
 - Moving Platform and Moving Slope Platform: turn spikes on or off for each side. This replaces the separate spike platform objects; levels that have them keep them.

@@ -28,7 +28,7 @@ const CFG := "user://le_online.cfg"    # your username + its token
 # (0.1, 0.2), which old levels still carry. Small batches count up the last
 # part (0.2.1, 0.2.2, ...); 0.3, 0.4 ... are for big changes, 1.0 is the full
 # release. Levels from before versions existed count as 0.
-const EDITOR_VERSION := "1.1.0"
+const EDITOR_VERSION := "1.1.1"
 # Mod build: levels made with the 0.3 editors (0.3, 0.3.1, 0.3.2: the
 # friends test) play the same here, so they get no warning.
 const PLAYS_SAME_FROM := "0.3"
@@ -529,6 +529,51 @@ static func _spaced(word: String) -> String:
 	for k in word.length():
 		letters.append(word[k])
 	return "[\\x00-\\x20]*".join(letters)
+
+
+# The level's text as it is shared: without the animations of objects made
+# from the game's scenes. The exported game saves every part of the player
+# (its parts are "editable children"), its AnimationPlayers too, and levels
+# can't have animations (scene_problem). player.tscn has the same ones, so
+# the level plays the same without them. If anything else in the level uses
+# one, the text comes back as it was, for scene_problem to refuse.
+static func without_animations(text: String) -> String:
+	var tag := RegEx.create_from_string("\\A\\[(gd_scene|ext_resource|sub_resource|node|connection|editable) ")
+	var anim := RegEx.create_from_string("\\A\\[sub_resource type=\"(?:Animation|AnimationLibrary)\" id=\"([^\"]+)\"\\]")
+	var out := PackedStringArray()
+	var part := PackedStringArray()    # one tag's line and the lines under it
+	var gone := PackedStringArray()    # ids of the animations left out
+	var lines := text.split("\n")
+	for i in lines.size() + 1:
+		if i < lines.size() and tag.search(lines[i]) == null:
+			part.append(lines[i])
+			continue
+		if not part.is_empty():
+			var m := anim.search(part[0])
+			if m != null:
+				gone.append(m.get_string(1))
+			elif not _is_animation_part(part):
+				out.append_array(part)
+		if i < lines.size():
+			part = PackedStringArray([lines[i]])
+	if gone.is_empty():
+		return text
+	var res := "\n".join(out)
+	for id in gone:
+		if res.contains("SubResource(\"%s\")" % id):
+			return text
+	return res
+
+
+# Is this [node] a game scene's own AnimationPlayer (no type or instance: the
+# level only sets values on it)?
+static func _is_animation_part(part: PackedStringArray) -> bool:
+	if not part[0].begins_with("[node ") or part[0].contains(" type=\"") or part[0].contains(" instance="):
+		return false
+	for k in range(1, part.size()):
+		if part[k].begins_with("libraries/") or part[k].begins_with("libraries = "):
+			return true
+	return false
 
 
 # Give a level a different id (the root's level_id), so its best times and

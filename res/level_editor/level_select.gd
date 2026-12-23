@@ -1815,6 +1815,7 @@ func _send_upload(path: String, replace: String) -> void:
 	if text == "":
 		info_lbl.text = "Could not read that level."
 		return
+	text = Online.without_animations(text)
 	var problem := Online.scene_problem(text)
 	if problem != "":
 		info_lbl.text = "Can't share this level: %s." % problem
