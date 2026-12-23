@@ -36,7 +36,7 @@ From `../../sf-sdk` (see its README for setup):
 
 ```powershell
 .\sfmod.ps1 check level_editor
-.\sfmod.ps1 build level_editor      # dist\level_editor-1.1.0.zip
+.\sfmod.ps1 build level_editor      # dist\level_editor-1.1.1.zip
 ```
 
 To try a change in the game, add this folder in the manager with **Add mod
