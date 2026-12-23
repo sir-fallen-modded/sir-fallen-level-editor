@@ -25,7 +25,7 @@ A mod for the [Sir Fallen Mod Manager](https://github.com/sir-fallen-modded/sf-m
 ## Requirements
 
 - Sir Fallen on Steam, run through the Sir Fallen Mod Manager.
-- Sir Fallen Mod API 1.0.0 or newer (built into the manager). Some of the level
+- Sir Fallen Mod API 1.1.0 or newer (built into the manager). Some of the level
   editor's game-script changes live in Mod API, because saved levels depend on
   them.
 - An internet connection for Browse and sharing.
@@ -36,7 +36,7 @@ From `../../sf-sdk` (see its README for setup):
 
 ```powershell
 .\sfmod.ps1 check level_editor
-.\sfmod.ps1 build level_editor      # dist\level_editor-1.0.0.zip
+.\sfmod.ps1 build level_editor      # dist\level_editor-1.1.0.zip
 ```
 
 To try a change in the game, add this folder in the manager with **Add mod
