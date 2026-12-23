@@ -66,6 +66,32 @@ func setup(lv: Node) -> void:
 			c.hide()
 	_track = str(lv.get("main_music"))
 	_setup_hidden(lv)    # CUSTOM BUILD (0.3.1)
+	# moving platforms with spikes on some faces (Thumbs.add_face_spikes)
+	var movers := lv.find_children("*", "AnimatableBody2D", true, false)
+	for n in movers:
+		if n.has_meta("le_spike_faces"):
+			Thumbs.add_face_spikes(n, n)
+		# A style its platform doesn't have (the editor used to offer all five
+		# for the slope platform, which has one) left it without a picture:
+		# show its first look instead.
+		var texs = n.get("textures")
+		var ti = n.get("texture_index")
+		var spr = n.get_node_or_null("sprite")
+		if texs is Array and not texs.is_empty() and ti is int and (ti < 0 or ti >= texs.size()) and spr is Sprite2D:
+			n.set("texture_index", 0)
+			spr.texture = texs[0]
+	# A moving wall (a moving platform turned on its side, a moving slope's
+	# upright side) carries the knight along while he's on it, the way a
+	# moving floor does: he stays on the wall instead of bumping on and off it
+	# as it moves away, and still slides down it. Godot's CharacterBody2D
+	# platform_wall_layers, which the game leaves at 0; editor levels only,
+	# and only the layers moving bodies are on.
+	var pl = lv.get("player")
+	if pl is CharacterBody2D:
+		var layers := 0
+		for n in movers:
+			layers |= int(n.collision_layer)
+		pl.platform_wall_layers = layers
 
 
 # ---- rooms ----

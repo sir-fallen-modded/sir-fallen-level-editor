@@ -179,6 +179,12 @@ static func fixup(m: Node, v: Node, is_player: bool, skin, colorblind: bool) -> 
 	var texs = m.get("textures")
 	if low is Sprite2D and ti is int and texs is Array and ti >= 0 and ti < texs.size() and texs[ti] is Texture2D:
 		low.texture = texs[ti]
+	# CUSTOM BUILD: cannons: the normal or ice frame and the facing
+	# (cannon.gd _ready)
+	var ct = m.get("cannon_type")
+	if low is Sprite2D and ct is int and low.hframes * low.vframes > ct:
+		low.frame = ct
+		low.flip_h = bool(m.get("reversed_direction"))
 	# one-way platforms: texture picked by "platform_type"; a stretched one
 	# (meta le_len, see oneway_platform.gd) is drawn by that script's
 	# le_draw_long and gets its longer collision box (hitboxes, selection)
@@ -303,6 +309,91 @@ static func fixup_tree(m: Node, v: Node, player, skin, colorblind: bool) -> void
 		var vc = v.get_node_or_null(NodePath(str(mc.name)))
 		if vc != null:
 			fixup_tree(mc, vc, player, skin, colorblind)
+	add_face_spikes(m, v, colorblind)
+
+
+# CUSTOM BUILD: spikes on a moving platform's faces (meta le_spike_faces, set
+# in the level editor: an Array of "1", "2" and, on the slope platform, "s").
+# The game's spike platforms are a moving platform with spikes on it; these
+# make the same out of the plain ones. Unturned, the flat platform's side 1
+# is its top and side 2 its bottom; the slope platform's side 1 is its bottom,
+# side 2 its upright side and "s" its slope, covered from end to end. Real
+# spikes in the game (le_runtime.gd), drawn copies in the editor's view and
+# the thumbnails (fixup_tree). A spike's origin is the middle of its base.
+const SPIKE_SCENE := "res://items/spikes.tscn"
+const SPIKE_TYPE := {"moving_platform": 1, "moving_slope_platform": 2}    # the game's spike platforms' looks
+const SPIKE_FACES := {
+	# 32 x 8, from y -8 to 0
+	"moving_platform": {"1": [[Vector2(-8, -8), 0.0], [Vector2(8, -8), 0.0]],
+		"2": [[Vector2(-8, 0), PI], [Vector2(8, 0), PI]]},
+	# the triangle (-16, 0), (16, 0), (16, -32)
+	"moving_slope_platform": {"1": [[Vector2(-8, 0), PI], [Vector2(8, 0), PI]],
+		"2": [[Vector2(16, -8), PI * 0.5], [Vector2(16, -24), PI * 0.5]],
+		"s": []},
+}
+
+
+# [position, rotation] of every spike for these faces.
+static func spike_spots(base: String, faces: Array) -> Array:
+	var out := []
+	var all: Dictionary = SPIKE_FACES.get(base, {})
+	for f in ["1", "2", "s"]:
+		if not faces.has(f) or not all.has(f):
+			continue
+		if f == "s":
+			# the slope, (-16, 0) to (16, -32): three spikes 16 wide covering
+			# it tip to tip, the end ones flush with the corners, the middle one
+			# overlapping them. Frogorian's hand-placed layout (test3): the
+			# knight can still stand on the top tip and wall jump off the
+			# corners.
+			# They sit 1 px out from the slope: a spike's hit box reaches 2.1 px
+			# from its base, and a knight sliding down a 45 degree slope keeps
+			# his hurt box about 2.2 px off it, so spikes right on the line
+			# never touched him. 1 px out they overlap him by about 0.8 px.
+			# The end ones sit 10 px from the tips (2 px in from flush): their
+			# hit boxes (14 x 2, turned) then end exactly at the tips' lines
+			# (x -16, y -32), so going straight up past the bottom tip or
+			# straight left off the top tip is safe; flush, they stuck out
+			# 1.4 px past both.
+			var a := Vector2(-16, 0)
+			var b := Vector2(16, -32)
+			var length := a.distance_to(b)
+			var out_dir := Vector2(-1, -1).normalized()
+			for d in [10.0, length * 0.5, length - 10.0]:
+				out.append([a + (b - a) * (d / length) + out_dir, -PI * 0.25])
+		else:
+			out.append_array(all[f])
+	return out
+
+
+static func add_face_spikes(m: Node, target: Node, colorblind := false) -> void:
+	for c in target.get_children():
+		if c.has_meta("le_face_spike"):
+			target.remove_child(c)
+			c.queue_free()
+	var base := str(m.scene_file_path).get_file().get_basename()
+	var faces = m.get_meta("le_spike_faces", [])
+	if not SPIKE_FACES.has(base) or not (faces is Array) or faces.is_empty():
+		return
+	var ps = load(SPIKE_SCENE)
+	if not (ps is PackedScene):
+		return
+	var spots := spike_spots(base, faces)
+	for i in spots.size():
+		var s: Node2D = ps.instantiate()
+		s.set("type", SPIKE_TYPE[base])
+		var put: Node2D = s
+		if m != target:
+			# a preview: a script-less copy, with the look the script would give it
+			put = s.duplicate(0)
+			fixup(s, put, false, null, colorblind)
+			sanitize(put)
+			s.free()
+		put.name = "le_face_spike_%d" % i
+		put.set_meta("le_face_spike", true)
+		put.position = spots[i][0]
+		put.rotation = spots[i][1]
+		target.add_child(put)
 
 
 # CUSTOM BUILD: signal links an object got to another object of its own kind

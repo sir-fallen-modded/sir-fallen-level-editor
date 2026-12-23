@@ -28,7 +28,7 @@ const CFG := "user://le_online.cfg"    # your username + its token
 # (0.1, 0.2), which old levels still carry. Small batches count up the last
 # part (0.2.1, 0.2.2, ...); 0.3, 0.4 ... are for big changes, 1.0 is the full
 # release. Levels from before versions existed count as 0.
-const EDITOR_VERSION := "1.0.0"
+const EDITOR_VERSION := "1.1.0"
 # Mod build: levels made with the 0.3 editors (0.3, 0.3.1, 0.3.2: the
 # friends test) play the same here, so they get no warning.
 const PLAYS_SAME_FROM := "0.3"

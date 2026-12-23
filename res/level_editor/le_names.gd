@@ -10,7 +10,7 @@ extends RefCounted
 # and the race menu after the moving platforms
 const PALETTE_FIRST := ["le:spawn", "spikes", "spring", "checkpoint", "air_recovery", "sign", "teleporter",
 	"le:barrier", "le:block", "le:gravity", "le:darkness", "le:room",
-	"moving_platform", "moving_slope_platform", "moving_spike_platform_a", "moving_spike_slope_platform",
+	"moving_platform", "moving_slope_platform",
 	"lever", "door", "wood_door", "wardrobe", "race_item",
 	"oneway_platform", "drop_through_platform",
 	"ice_block", "ice_slope", "breakable_block", "falling_block", "sand_block",
@@ -18,7 +18,7 @@ const PALETTE_FIRST := ["le:spawn", "spikes", "spring", "checkpoint", "air_recov
 const PALETTE_NAMES := {"race_item": "Race Menu", "le:barrier": "Barrier", "le:block": "Invisible Block", "le:gravity": "Gravity Changer",
 	"le:darkness": "Darkness Box", "le:room": "Camera Room",
 	"le:spawn": "Player Spawn", "challenge_finish": "Level Finish", "air_recovery": "Jump Orb",
-	"moving_spike_platform_a": "Moving Spike Platform"}
+	"moving_spike_platform_a": "Moving Spike Platform"}    # (old levels' only: see PALETTE_HIDDEN)
 
 # Pieces other objects spawn at runtime, or that only make sense online.
 const PALETTE_HIDDEN := ["broken_toilet_1", "broken_toilet_2", "broken_toilet_3", "cannon_ball", "projectile",
@@ -26,6 +26,10 @@ const PALETTE_HIDDEN := ["broken_toilet_1", "broken_toilet_2", "broken_toilet_3"
 	"private_portal", "private_portal_pickup", "party_item", "sir_down_well", "egg", "aura_pickup",
 	# a spike platform turned upside down is the same as the "B" one
 	"moving_spike_platform_b",
+	# CUSTOM BUILD: the spike platforms; a Moving Platform or Moving Slope
+	# Platform has spike switches for each face instead (le_thumbs.gd
+	# SPIKE_FACES). Levels that have them keep them.
+	"moving_spike_platform_a", "moving_spike_slope_platform",
 	# not useful in a custom level, or not working in one (doors other than the
 	# plain door don't open with levers)
 	"campfire_particles_pickup", "house", "challenge_door", "crypt_door", "lava_door", "crown_block",
@@ -54,15 +58,16 @@ const SPIKE_NAMES :=["Forest", "Stone", "Space", "Rust", "Lava", "Sand", "Knight
 # Tileset terrain name -> [name shown, is background, sort order]. Whether a
 # terrain is solid was read off the tileset: solid ones have collision shapes.
 const TERRAIN_INFO := {
-	# blocks: the natural ground first (Dirt, then Snow), then the bricks
-	"dirt": ["Dirt", false, 0], "snow": ["Snow", false, 1], "dead_grass": ["Dead Grass", false, 2],
-	"dirt_knight": ["Knight Dirt", false, 3], "underground_stone": ["Stone", false, 4], "space": ["Space Rock", false, 5],
-	"Terrain 0": ["Grey Brick", false, 10], "hell_castle 2": ["Red Brick", false, 11],
+	# blocks: Dirt, then Grey Brick (the two most used), then the rest of the
+	# natural ground, then the other bricks
+	"dirt": ["Dirt", false, 0], "Terrain 0": ["Grey Brick", false, 1], "snow": ["Snow", false, 2],
+	"dead_grass": ["Dead Grass", false, 3], "dirt_knight": ["Knight Dirt", false, 4],
+	"underground_stone": ["Stone", false, 5], "space": ["Space Rock", false, 6], "hell_castle 2": ["Red Brick", false, 11],
 	"arcane_brick": ["Purple Brick", false, 12], "sand": ["Yellow Brick", false, 13], "lava": ["Lava Brick", false, 14],
 	"black": ["Black Brick", false, 15], "frost_castle": ["Frost Brick", false, 16], "fall": ["Autumn Brick", false, 17],
 	"halloween": ["Halloween Brick", false, 18], "castle_knight": ["Knight Brick", false, 19],
-	"dirt_background": ["Dirt", true, 0], "snow_background": ["Snow", true, 1], "dirt_knight_background": ["Knight Dirt", true, 3],
-	"stone_background": ["Stone", true, 4], "background": ["Grey Brick", true, 10], "background_hell": ["Red Brick", true, 11],
+	"dirt_background": ["Dirt", true, 0], "background": ["Grey Brick", true, 1], "snow_background": ["Snow", true, 2],
+	"dirt_knight_background": ["Knight Dirt", true, 4], "stone_background": ["Stone", true, 5], "background_hell": ["Red Brick", true, 11],
 	"arcane_background": ["Purple Brick", true, 12], "sand_castle_background": ["Yellow Brick", true, 13],
 	"lava_castle_background": ["Lava Brick", true, 14], "black_castle": ["Black Brick", true, 15],
 	"frost_background": ["Frost Brick", true, 16], "castle_knight_background": ["Knight Brick", true, 19],

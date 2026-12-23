@@ -93,7 +93,9 @@ const PROP_LABELS := {
 	"le_speed": "Speed (loops a minute)",
 	"show_in_game": "Show in game", "jumpable_balls": "Cannonballs can be jumped on (blue)", "medallion_freeze_time": "Seconds the clock stays frozen", "fuse_seconds": "Seconds until it explodes (0 = at once)",
 
-	"shoot_every": "Seconds between shots (0 = the game's own)", "ball_speed": "Ball speed (0 = the game's own)",
+	"shoot_every": "Seconds between shots", "ball_speed": "Ball speed",
+	"shoot_min": "Shortest time between shots", "shoot_max": "Longest time between shots",
+	"speed_min": "Slowest ball speed", "speed_max": "Fastest ball speed",
 	# CUSTOM BUILD (0.3): darkness boxes
 	"darkness": "Darkness (%)", "light_size": "Light size (%)", "fade": "Fade in and out",
 }
@@ -269,6 +271,7 @@ var _quick_boxes: Array = []      # barriers and gravity changers of the level i
 var _quick_hits: Array = []       # [node, kind] whose hitboxes H shows in quick Play
 var _show_hitboxes := false       # H: draw spike, spring, orb and knight hitboxes
 var drag_rel := Rect2()            # picture box of the first dragged object, around its origin
+var drag_rel_full := Rect2()       # the same with whole frames (see _snap_obj)
 var _stamp_keys: Dictionary = {}  # spots already given a spike in this drag
 
 
@@ -294,6 +297,7 @@ func _ready() -> void:
 	Sounds.stop_album()
 	Sounds.stop_music()
 	_skin = _load_skin()
+	_load_snap()
 	Thumbs.migrate_old_levels()
 	_build_world()
 	_scan_palette()
@@ -468,7 +472,7 @@ func _process(delta: float) -> void:
 		else:
 			if place_proto != null and is_instance_valid(place_proto) and place_proto is Node2D:
 				ghost.rotation = place_proto.rotation
-			ghost.global_position = _snap_obj(_mouse_world(), _ghost_rel())
+			ghost.global_position = _snap_obj(_mouse_world(), _ghost_rel(), _ghost_rel(false))
 	if _specials_stale and model != null:
 		_scan_specials()
 	_update_status()
@@ -497,7 +501,10 @@ func _update_cursor() -> void:
 		elif drag == "" and mode == Mode.SELECT and not panning and not _mouse_over_ui():
 			var mp := _mouse_world()
 			var bxe := _box_handle_at(mp)
-			if _room_tab_at(mp) != null:
+			var rh := _room_handle_at(mp)
+			if not rh.is_empty():
+				want = Input.CURSOR_HSIZE if (rh[1] == "l" or rh[1] == "r") else Input.CURSOR_VSIZE
+			elif _room_tab_at(mp) != null:
 				want = Input.CURSOR_MOVE
 			elif not bxe.is_empty():
 				want = _edge_cursor(str(bxe[1]))
@@ -509,12 +516,8 @@ func _update_cursor() -> void:
 				want = _oneway_cursor(_oneway_handle_at(mp)[0])
 			elif not _orbit_handle_at(mp).is_empty():
 				want = Input.CURSOR_POINTING_HAND
-			else:
-				var edge := _limits_edge_at(mp)
-				if edge == "l" or edge == "r":
-					want = Input.CURSOR_HSIZE
-				elif edge != "":
-					want = Input.CURSOR_VSIZE
+			elif _limits_edge_at(mp) != "":
+				want = Input.CURSOR_MOVE    # a room's edge moves the room
 	if want != _cursor:
 		_cursor = want
 		Input.set_default_cursor_shape(want)
@@ -621,12 +624,15 @@ func _snap_pos(p: Vector2) -> Vector2:
 
 
 # Snapping an object. At 8 and 16 px its picture lines up with the block grid,
-# not its origin: `rel` is the picture's box relative to the origin. Along an
-# axis where the origin sits at an edge of the picture (a spike stands on its
-# base), the origin goes on a grid line; where it is inside the picture, the
-# picture's near edge does (so a spike is centred on a block, and a 32 px
-# platform covers two whole blocks).
-func _snap_obj(p: Vector2, rel: Rect2) -> Vector2:
+# not its origin: `rel` is the picture's drawn box relative to the origin,
+# `full` the same with whole frames. Along an axis where the origin sits at
+# an edge of the picture (a spike or the finish flag stands on its base), the
+# origin goes on a grid line, so things on the ground stay on it. Otherwise
+# the picture is centred so it covers whole blocks: one smaller than a block
+# is centred on a block, a 32 px platform covers two.
+# CUSTOM BUILD (2026-12-22): centred, not its near edge on a grid line (with
+# drawn boxes, the near edge left small things off centre).
+func _snap_obj(p: Vector2, rel: Rect2, full := Rect2()) -> Vector2:
 	if Input.is_key_pressed(KEY_CTRL):
 		return p.round()
 	if snap < 8.0 or rel.size.x <= 0.0 or rel.size.y <= 0.0:
@@ -635,19 +641,25 @@ func _snap_obj(p: Vector2, rel: Rect2) -> Vector2:
 	for axis in 2:
 		var lo: float = rel.position[axis]
 		var hi: float = rel.end[axis]
-		if absf(lo) <= 3.0 or absf(hi) <= 3.0:
+		var on_edge := absf(lo) <= 3.0 or absf(hi) <= 3.0
+		if full.size.x > 0.0 and full.size.y > 0.0:
+			on_edge = on_edge or absf(full.position[axis]) <= 3.0 or absf(full.end[axis]) <= 3.0
+		if on_edge:
 			out[axis] = roundf(p[axis] / snap) * snap
 		else:
-			out[axis] = roundf((p[axis] + lo) / snap) * snap - lo
+			var mid := (lo + hi) * 0.5
+			var blocks := maxi(1, roundi((hi - lo) / TILE))
+			var base := TILE * 0.5 if blocks % 2 == 1 else 0.0
+			out[axis] = roundf((p[axis] + mid - base) / snap) * snap + base - mid
 	return out
 
 
 # A node's picture box relative to its own origin (for _snap_obj).
-func _rel_rect(v) -> Rect2:
+func _rel_rect(v, drawn := true) -> Rect2:
 	if not (v is Node2D) or not v.is_inside_tree():
 		return Rect2()
 	var acc := [Rect2(), false, Rect2(), false]
-	_acc_rect(v, acc, 0)
+	_acc_rect(v, acc, 0, Transform2D.IDENTITY, drawn)
 	var r: Rect2 = acc[0] if acc[1] else (acc[2] if acc[3] else Rect2())
 	r.position -= v.global_position
 	return r
@@ -698,6 +710,7 @@ func _open_scene(path: String, as_template := false) -> bool:
 		_strip_template()
 		_ensure_spike_tiles()    # (stripping empties "spikes")
 	_rebuild_view_all()
+	_single_block_walls()
 	_frame_level()
 	_refresh_all_ui()
 	_reskin_all()
@@ -707,6 +720,25 @@ func _open_scene(path: String, as_template := false) -> bool:
 	if not as_template:
 		call_deferred("_check_old_art")
 	return true
+
+
+# CUSTOM BUILD: every camera room's side walls are columns of single blocks
+# (one can be taken out to make a doorway). Long walls (room 1 of the
+# template and of levels from before) are split when the level opens. Not an
+# undo step, and the level doesn't count as changed for it: played as it is,
+# a long wall stops the knight just the same.
+func _single_block_walls() -> void:
+	var was := dirty
+	var any := false
+	for room in _rooms():
+		if _has_long_walls(room):
+			_split_room_walls(room)
+			any = true
+	if any:
+		undo_stack.clear()
+		redo_stack.clear()
+		dirty = was
+		_update_title()
 
 
 func _close_level() -> void:
@@ -1093,6 +1125,9 @@ var _pick_gen := -1
 var _pick_list: Array = []
 var _rect_gen := -1
 var _rect_cache: Dictionary = {}
+# CUSTOM BUILD: the drawn (not see-through) part of each picture, by picture
+# and frame: see _drawn_rect
+var _drawn_cache: Dictionary = {}
 
 
 func _geo_changed() -> void:
@@ -1132,22 +1167,39 @@ func _pickables() -> Array:
 
 # acc = [sprite rect, has sprite, collision rect, has collision]
 # inv: puts the boxes in another space (an object's own, for _obox)
-func _acc_rect(n, acc: Array, depth: int, inv := Transform2D.IDENTITY) -> void:
+# drawn: only the drawn pixels (false: whole frames, as before 2026-12-22)
+func _acc_rect(n, acc: Array, depth: int, inv := Transform2D.IDENTITY, drawn := true) -> void:
 	var r = null
 	var slot := 0
 	if n is Sprite2D:
 		if n.texture != null and n.visible:
-			r = (inv * n.get_global_transform()) * n.get_rect()
+			r = (inv * n.get_global_transform()) * (_sprite_drawn_rect(n) if drawn else n.get_rect())
 	elif n is AnimatedSprite2D:
 		var sf = n.sprite_frames
 		if sf != null and n.visible and sf.has_animation(n.animation) and sf.get_frame_count(n.animation) > 0:
-			var tex = sf.get_frame_texture(n.animation, clampi(n.frame, 0, sf.get_frame_count(n.animation) - 1))
-			if tex != null:
+			# CUSTOM BUILD: all the animation's frames together, so the box
+			# (and snapping, which uses it) doesn't change as it plays: the
+			# finish flag's drawn part changes size as it waves
+			var ar := Rect2()
+			var have := false
+			for i in sf.get_frame_count(n.animation):
+				var tex = sf.get_frame_texture(n.animation, i)
+				if tex == null:
+					continue
 				var sz: Vector2 = tex.get_size()
 				var off: Vector2 = n.offset
 				if n.centered:
 					off -= sz * 0.5
-				r = (inv * n.get_global_transform()) * Rect2(off, sz)
+				var used := _drawn_rect(tex, Rect2(Vector2.ZERO, sz)) if drawn else Rect2(Vector2.ZERO, sz)
+				if n.flip_h:
+					used.position.x = sz.x - used.end.x
+				if n.flip_v:
+					used.position.y = sz.y - used.end.y
+				var fr := Rect2(off + used.position, used.size)
+				ar = ar.merge(fr) if have else fr
+				have = true
+			if have:
+				r = (inv * n.get_global_transform()) * ar
 	elif n is Control:
 		r = inv * n.get_global_rect()
 	elif n is CollisionShape2D:
@@ -1170,7 +1222,7 @@ func _acc_rect(n, acc: Array, depth: int, inv := Transform2D.IDENTITY) -> void:
 			acc[slot + 1] = true
 	if depth < 6:
 		for c in n.get_children():
-			_acc_rect(c, acc, depth + 1, inv)
+			_acc_rect(c, acc, depth + 1, inv, drawn)
 
 
 # Where the start line is drawn: the edge of the start box facing the player.
@@ -1222,6 +1274,51 @@ func _draw_start_line(a: Vector2, b: Vector2, w: float) -> void:
 	_draw_label(top + Vector2(5, 3) * w, "TIMER START", gc, 16)
 
 
+# CUSTOM BUILD: the part of a picture (the area src of tex) with drawn
+# pixels, in src's own pixels; all of src when nothing is drawn or the
+# picture can't be read. Spike pictures are 16 px squares with the spike in
+# a strip along one edge: the whole square made a spiked platform's box a
+# block too big.
+func _drawn_rect(tex: Texture2D, src: Rect2) -> Rect2:
+	var key := "%d %s" % [tex.get_instance_id(), src]
+	if _drawn_cache.has(key):
+		return _drawn_cache[key]
+	var out := Rect2(Vector2.ZERO, src.size)
+	var img: Image = tex.get_image()
+	if img != null and not img.is_empty():
+		if img.is_compressed():
+			img.decompress()
+		var sub := Rect2i(src)
+		if sub.position != Vector2i.ZERO or sub.size != img.get_size():
+			sub = sub.intersection(Rect2i(Vector2i.ZERO, img.get_size()))
+			img = img.get_region(sub) if sub.has_area() else null
+		if img != null:
+			var used := img.get_used_rect()
+			if used.has_area():
+				out = Rect2(used)
+	_drawn_cache[key] = out
+	return out
+
+
+# A Sprite2D's drawn part in its own space (get_rect() is its whole frame).
+func _sprite_drawn_rect(n: Sprite2D) -> Rect2:
+	var full: Rect2 = n.get_rect()
+	var src := Rect2(Vector2.ZERO, n.texture.get_size())
+	if n.region_enabled:
+		src = n.region_rect
+	var fs := Vector2(src.size.x / maxi(n.hframes, 1), src.size.y / maxi(n.vframes, 1))
+	var fc: Vector2i = n.frame_coords
+	src = Rect2(src.position + Vector2(fc.x * fs.x, fc.y * fs.y), fs)
+	if not full.size.is_equal_approx(src.size):
+		return full
+	var used := _drawn_rect(n.texture, src)
+	if n.flip_h:
+		used.position.x = src.size.x - used.end.x
+	if n.flip_v:
+		used.position.y = src.size.y - used.end.y
+	return Rect2(full.position + used.position, used.size)
+
+
 # The box drawn around an object: its sprites if it has any (collision shapes
 # and lights would push the box off-centre), otherwise its collision shapes.
 func _rect_of(m) -> Rect2:
@@ -1251,8 +1348,12 @@ func _rect_of(m) -> Rect2:
 		if v is Node2D or v is Control:
 			p = v.global_position
 		r = Rect2(p - Vector2(8, 8), Vector2(16, 16))
-	if r.size.x < 6.0 or r.size.y < 6.0:
-		r = r.grow(3.0)
+	# CUSTOM BUILD: tiny things (a lone spike is about 16 x 5 drawn) stay at
+	# least 8 px each way, so they're still easy to click
+	if r.size.x < 8.0:
+		r = r.grow_individual(4.0 - r.size.x * 0.5, 0, 4.0 - r.size.x * 0.5, 0)
+	if r.size.y < 8.0:
+		r = r.grow_individual(0, 4.0 - r.size.y * 0.5, 0, 4.0 - r.size.y * 0.5)
 	return r
 
 
@@ -2039,10 +2140,17 @@ func _build_group(root_name: String) -> Dictionary:
 		var b := _tsel_bounds()
 		size = b.size
 		origin = Vector2(b.position) * TILE
+		var marks = _hidden_marks(false)
+		var mv = _view_of(marks) if marks != null else null
 		for k in tsel:
 			var v := _tm_get(_view_of(k[0]), k[1], k[2])
 			var c: Vector2i = k[2] - b.position
-			tiles.append([_kind_of(k[0], k[1]), c.x, c.y, v[0], v[1], v[2]])
+			var entry := [_kind_of(k[0], k[1]), c.x, c.y, v[0], v[1], v[2]]
+			# CUSTOM BUILD: a hidden wall stays one in the copy (a 7th field;
+			# copies and presets from before have 6)
+			if mv != null and int(_tm_get(mv, 0, k[2])[0]) >= 0:
+				entry.append(true)
+			tiles.append(entry)
 	else:
 		var r := Rect2()
 		var first := true
@@ -2288,9 +2396,9 @@ func _insert(inst: Node, parent: Node, pos: Vector2) -> Dictionary:
 	return {"node": inst}
 
 
-func _ghost_rel() -> Rect2:
+func _ghost_rel(drawn := true) -> Rect2:
 	if ghost != null and is_instance_valid(ghost):
-		return _rel_rect(ghost)
+		return _rel_rect(ghost, drawn)
 	return Rect2()
 
 
@@ -2340,7 +2448,7 @@ func _stamp_at(pos: Vector2, surface := true) -> void:
 	if place_proto == null or not is_instance_valid(place_proto) or not (place_proto is Node2D):
 		return
 	if not surface:
-		_stamp_one(_snap_obj(pos, _ghost_rel()), place_proto.rotation)
+		_stamp_one(_snap_obj(pos, _ghost_rel(), _ghost_rel(false)), place_proto.rotation)
 		return
 	# While dragging (at any grid snap), a spike only goes where it can sit on
 	# a block, and on every block face the square touches (a square in a nook
@@ -2365,6 +2473,42 @@ func _stamp_at(pos: Vector2, surface := true) -> void:
 			placed = true
 	if placed:
 		_clear_tips_at(c)    # CUSTOM BUILD (0.3.2): spikes replace grass tips
+
+
+# ---- CUSTOM BUILD: barriers laid by dragging ----
+# The first goes where the click landed; the drag adds one at every step of
+# the barrier's own size from there (gaps filled when the mouse moves fast),
+# each a barrier of its own.
+
+var _bp_first := Vector2.ZERO    # where the drag's first barrier went
+var _bp_last := Vector2i.ZERO    # the step the drag reached last
+
+
+func _proto_is_barrier() -> bool:
+	return place_proto != null and is_instance_valid(place_proto) and place_proto.has_meta("le_barrier") \
+		and str(place_proto.get_meta("le_barrier")) == "" and not bool(place_proto.get_meta("le_block", false))
+
+
+func _barrier_step() -> Vector2:
+	var sz := _barrier_size(place_proto)
+	return Vector2(maxf(1.0, sz.x), maxf(1.0, sz.y))
+
+
+func _barrier_paint_to(pos: Vector2) -> void:
+	var k := Vector2i(((pos - _bp_first) / _barrier_step()).round())
+	var d := k - _bp_last
+	var n := maxi(absi(d.x), absi(d.y))
+	for i in range(1, n + 1):
+		_barrier_one(_bp_last + Vector2i((Vector2(d) * float(i) / float(n)).round()))
+	_bp_last = k
+
+
+func _barrier_one(step: Vector2i) -> void:
+	var key := "%d,%d" % [step.x, step.y]
+	if _stamp_keys.has(key):
+		return
+	_stamp_keys[key] = true
+	_place_at(_bp_first + Vector2(step) * _barrier_step())
 
 
 # One spike of a drag, unless that spot already got one.
@@ -2450,7 +2594,7 @@ func _finish_spike_paint(pos: Vector2) -> void:
 	if not _proto_is_spikes():
 		return
 	if _sp_pts.is_empty():
-		_place_at(_snap_obj(pos, _ghost_rel()))
+		_place_at(_snap_obj(pos, _ghost_rel(), _ghost_rel(false)))
 		return
 	var gap := SPIKE_GAP * maxf(0.1, absf(place_proto.scale.x))
 	var keep: float = place_proto.rotation
@@ -2516,7 +2660,7 @@ func _place_spawn(pos: Vector2) -> void:
 	var pl = _find_player()
 	if pl == null:
 		return
-	var at := _snap_obj(pos, _ghost_rel())
+	var at := _snap_obj(pos, _ghost_rel(), _ghost_rel(false))
 	var lp := at
 	var vp = _view_of(pl.get_parent())
 	if vp is CanvasItem:
@@ -3315,7 +3459,7 @@ func _place_room(pos: Vector2) -> void:
 	_end_group()
 	_structure_changed()
 	_fit_background()
-	_toast("Room %d. Drag its tab to move it, its edges to size it." % _rooms().size(), 3.0)
+	_toast("Room %d. Drag its edge to move it, the squares to size it." % _rooms().size(), 3.0)
 
 
 func _delete_room(room) -> void:
@@ -3716,6 +3860,24 @@ func _fit_background() -> void:
 	bg.position = r.position - Vector2(64, 64)
 	bg.size = r.size + Vector2(128, 128)
 	_refresh_view(bg)
+
+
+# [room, "l" / "r" / "t" / "b"] for the square handle in the middle of a
+# room's side under pos, or []: dragging one resizes that side.
+func _room_handle_at(pos: Vector2) -> Array:
+	if model == null:
+		return []
+	var half := 8.0 / cam.zoom.x
+	for room in _rooms():
+		var r := _room_rect(room)
+		var mid := r.get_center()
+		var spots := {"l": Vector2(r.position.x, mid.y), "r": Vector2(r.end.x, mid.y),
+			"t": Vector2(mid.x, r.position.y), "b": Vector2(mid.x, r.end.y)}
+		for side in spots:
+			var hp: Vector2 = spots[side]
+			if absf(pos.x - hp.x) <= half and absf(pos.y - hp.y) <= half:
+				return [room, side]
+	return []
 
 
 func _limits_edge_at(pos: Vector2) -> String:
@@ -5052,7 +5214,13 @@ func _painting_hidden() -> bool:
 func _toggle_hidden_mode() -> void:
 	hidden_mode = not hidden_mode
 	_show_hidden_mode()
-	_toast("Hidden wall on: blocks you paint can be walked through, and fade while the knight is inside" if hidden_mode else "Hidden wall off", 2.5)
+	_toast("Hidden wall on" if hidden_mode else "Hidden wall off", 1.5)
+
+
+func _hidden_mode_off() -> void:
+	if hidden_mode:
+		hidden_mode = false
+		_show_hidden_mode()
 
 
 func _show_hidden_mode() -> void:
@@ -5264,7 +5432,35 @@ func _drop_lone_marks() -> void:
 			_tm_set(mv, 0, cell, -1, Vector2i(-1, -1), -1)
 
 
-func _draw_hidden_marks(w: float) -> void:
+# A block just put at cell (moved, turned or pasted; part of the stroke):
+# hidden gets it a hidden wall mark; a plain block with a hitbox takes the
+# mark away (as painting one there does).
+func _mark_for_block(tv, layer: int, cell: Vector2i, hidden: bool) -> void:
+	if hidden:
+		if _hidden_marks(true) != null:
+			_set_hidden_mark(cell, true)
+		return
+	if _hidden_marks(false) == null or tv == null or tv.tile_set == null:
+		return
+	var d = _tm_data(tv, layer, cell)
+	if d != null and tv.tile_set.get_physics_layers_count() > 0 and d.get_collision_polygons_count(0) > 0:
+		_set_hidden_mark(cell, false)
+
+
+# Cells of the blocks being dragged ({cell: true}): their hidden wall marks
+# are drawn where the blocks are going (the marks move on release, in
+# _remap_tiles).
+func _lifted_cells() -> Dictionary:
+	var out := {}
+	if drag == "move":
+		for e in _lifted:
+			out[e[2]] = true
+	return out
+
+
+# lifted_pass: only the marks of blocks being dragged, drawn after (over)
+# the dragged blocks; otherwise every other mark.
+func _draw_hidden_marks(w: float, lifted_pass := false) -> void:
 	var marks = _hidden_marks(false)
 	var mv = _view_of(marks) if marks != null else null
 	# CUSTOM BUILD (0.3.2): hidden ones see-through (when the marks or the
@@ -5276,13 +5472,24 @@ func _draw_hidden_marks(w: float) -> void:
 		return
 	if not hidden_shown:
 		var line := Color(0.88, 0.65, 1.0, 0.55)
+		var held := _lifted_cells()
 		for c in mv.get_used_cells(0):
-			overlay.draw_rect(_cell_rect(mv, c), line, false, w)
+			if held.has(c) != lifted_pass:
+				continue
+			var hr := _cell_rect(mv, c)
+			if held.has(c):
+				hr.position += drag_delta
+			overlay.draw_rect(hr, line, false, w)
 		return
 	var fill := Color(0.75, 0.45, 1.0, 0.3)
 	var edge := Color(0.88, 0.65, 1.0, 0.9)
+	var lifted := _lifted_cells()
 	for c in mv.get_used_cells(0):
+		if lifted.has(c) != lifted_pass:
+			continue
 		var r := _cell_rect(mv, c)
+		if lifted.has(c):
+			r.position += drag_delta    # being dragged: drawn with its block
 		overlay.draw_rect(r, fill, true)
 		overlay.draw_line(r.position, r.end, edge, w)
 		overlay.draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), edge, w)
@@ -5342,17 +5549,35 @@ func _remap_tiles(where: Callable) -> void:
 	var vals := []
 	for k in keys:
 		vals.append(_tm_get(_view_of(k[0]), k[1], k[2]))
+	# Hidden wall marks go with their blocks: old cell -> new cell of each
+	# marked cell the selection covers (worked out before anything moves).
+	var marks = _hidden_marks(false)
+	var mv = _view_of(marks) if marks != null else null
+	var mark_moves := {}
+	if mv != null:
+		for i in keys.size():
+			var mc: Vector2i = keys[i][2]
+			if not mark_moves.has(mc) and int(_tm_get(mv, 0, mc)[0]) >= 0:
+				mark_moves[mc] = where.call(mc, int(vals[i][2]))[0]
 	_begin_stroke()
 	for k in keys:
 		_touch(k[0], k[1], k[2])
 		_tm_set(_view_of(k[0]), k[1], k[2], -1, Vector2i(-1, -1), -1)
+	for mc in mark_moves:
+		_set_hidden_mark(mc, false)
+	var marked := {}
+	for mc in mark_moves:
+		marked[mark_moves[mc]] = true
 	var nsel := {}
 	for i in keys.size():
 		var k = keys[i]
 		var to: Array = where.call(k[2], int(vals[i][2]))
+		var tv = _view_of(k[0])
 		_touch(k[0], k[1], to[0])
-		_tm_set(_view_of(k[0]), k[1], to[0], vals[i][0], vals[i][1], to[1])
+		_tm_set(tv, k[1], to[0], vals[i][0], vals[i][1], to[1])
 		nsel[[k[0], k[1], to[0]]] = true
+		if mv != null:
+			_mark_for_block(tv, k[1], to[0], marked.has(to[0]))
 	_end_stroke()
 	tsel = nsel
 
@@ -5650,6 +5875,7 @@ func _place_preset(pos: Vector2) -> void:
 	var nsel := {}
 	_begin_stroke()
 	var by_target := {}
+	var pasted := []    # [view, layer, cell, hidden wall]
 	for e in preset["tiles"]:
 		var t = _target_of_kind(int(e[0]))
 		if t == null:
@@ -5659,6 +5885,7 @@ func _place_preset(pos: Vector2) -> void:
 			continue
 		var c := _cell_in(tv, origin + Vector2(8, 8)) + Vector2i(int(e[1]), int(e[2]))
 		nsel[[t["node"], t["layer"], c]] = true
+		pasted.append([tv, t["layer"], c, e.size() > 6 and bool(e[6])])
 		if preset_terrain >= 0 and int(e[0]) == 0:
 			var g := [t["node"], t["layer"]]
 			if not by_target.has(g):
@@ -5675,6 +5902,8 @@ func _place_preset(pos: Vector2) -> void:
 				_touch_around(g[0], g[1], c)
 				cells.append(c)
 			_tm_terrain(_view_of(g[0]), g[1], cells, tr[0], tr[1])
+	for pe in pasted:
+		_mark_for_block(pe[0], pe[1], pe[2], pe[3])
 	_end_stroke()
 	var infos := []
 	var placed := []
@@ -5862,7 +6091,17 @@ func _on_mouse_button(ev) -> void:
 
 
 func _select_click(pos: Vector2, shift: bool) -> void:
-	# CUSTOM BUILD (0.3): a camera room's tab picks the room and moves it
+	# CUSTOM BUILD (0.3): a camera room's square handle (the middle of a
+	# side) resizes that side; its tab or its edge picks it and moves it
+	var rh := _room_handle_at(pos)
+	if not rh.is_empty():
+		if not (sel.size() == 1 and sel[0] == rh[0]):
+			_set_sel([rh[0]])
+		drag = "limits"
+		drag_node = rh[0]
+		drag_edge = str(rh[1])
+		drag_limits = _room_rect(rh[0])
+		return
 	var rtab = _room_tab_at(pos)
 	if rtab != null:
 		if not (sel.size() == 1 and sel[0] == rtab):
@@ -5901,12 +6140,14 @@ func _select_click(pos: Vector2, shift: bool) -> void:
 		# the start-offset handle steps with the mouse; remember where it began
 		drag_old = [float(drag_node.get("phase_offset")), pos.x] if drag_axis == 2 else drag_node.get("distance")
 		return
-	# CUSTOM BUILD (0.3): any camera room's edge resizes it
+	# CUSTOM BUILD (0.3): any camera room's edge picks the room and moves it
 	var re := _room_edge_at(pos)
 	if not re.is_empty():
-		drag = "limits"
+		if not (sel.size() == 1 and sel[0] == re[0]):
+			_set_sel([re[0]])
+		drag = "room"
 		drag_node = re[0]
-		drag_edge = str(re[1])
+		drag_start = pos
 		drag_limits = _room_rect(re[0])
 		return
 	var hit = _pick(pos)
@@ -5990,6 +6231,15 @@ func _left_down(pos: Vector2, ev) -> void:
 				_sp_placed = 0
 				_sp_pts = []
 				_begin_group()
+			elif _proto_is_barrier():
+				# CUSTOM BUILD: barriers are laid in a row by dragging, one
+				# barrier per step (one undo step)
+				drag = "barrierpaint"
+				_stamp_keys = {}
+				_begin_group()
+				_bp_first = _snap_obj(pos, _ghost_rel(), _ghost_rel(false))
+				_bp_last = Vector2i.ZERO
+				_barrier_one(Vector2i.ZERO)
 			elif place_proto != null and is_instance_valid(place_proto) and str(place_proto.scene_file_path).get_file().get_basename() == "spikes":
 				drag = "stamp"
 				_stamp_keys = {}
@@ -6000,7 +6250,7 @@ func _left_down(pos: Vector2, ev) -> void:
 			elif place_proto != null and is_instance_valid(place_proto) and place_proto.has_meta("le_spawn"):
 				_place_spawn(pos)    # CUSTOM BUILD (0.2.6)
 			else:
-				_place_at(_snap_obj(pos, _ghost_rel()))
+				_place_at(_snap_obj(pos, _ghost_rel(), _ghost_rel(false)))
 		Mode.PRESET:
 			_place_preset(pos)
 		Mode.ERASE:
@@ -6094,6 +6344,7 @@ func _begin_move(pos: Vector2) -> void:
 	if not drag_orig.is_empty():
 		drag_ref = _view_of(drag_orig[0][0]).global_position
 		drag_rel = _rel_rect(_view_of(drag_orig[0][0]))
+		drag_rel_full = _rel_rect(_view_of(drag_orig[0][0]), false)
 	else:
 		drag_ref = Vector2(_grid_cell(pos)) * TILE
 	# Blocks follow the cursor: once the drag really moves (see
@@ -6196,7 +6447,7 @@ func _on_mouse_motion(ev) -> void:
 		"move":
 			var raw := drag_ref + (pos - drag_start)
 			if tsel.is_empty():
-				drag_delta = _snap_obj(raw, drag_rel) - drag_ref
+				drag_delta = _snap_obj(raw, drag_rel, drag_rel_full) - drag_ref
 			else:
 				# Blocks only sit on the tile grid, so a group with blocks moves by whole tiles.
 				drag_delta = ((raw - drag_ref) / TILE).round() * TILE
@@ -6221,6 +6472,8 @@ func _on_mouse_motion(ev) -> void:
 			_drag_box_to(pos)
 		"stamp":
 			_stamp_at(pos)
+		"barrierpaint":
+			_barrier_paint_to(pos)
 		"spikepaint":
 			_spike_paint_to(pos)
 		"arrival":
@@ -6323,7 +6576,7 @@ func _finish_drag() -> void:
 
 		"boxsize":
 			_finish_box_drag()
-		"stamp":
+		"stamp", "barrierpaint":
 			_end_group()
 		"spikepaint":
 			_finish_spike_paint(pos)
@@ -6434,10 +6687,24 @@ func _tab_list(back: bool) -> void:
 
 func _cycle_snap() -> void:
 	var i := (_snap_index() + 1) % SNAPS.size()
-	snap = float(SNAPS[i])
+	_set_snap(float(SNAPS[i]))
 	if snap_opt != null:
 		snap_opt.select(i)
 	_toast("Grid snap: %s px" % _snap_text(snap), 1.2)
+
+
+# The grid snap is remembered between visits (your editor settings, not the
+# level's).
+func _load_snap() -> void:
+	var s := float(_setting("snap", 8.0))
+	for v in SNAPS:
+		if is_equal_approx(float(v), s):
+			snap = float(v)
+
+
+func _set_snap(s: float) -> void:
+	snap = s
+	_set_setting("snap", s)
 
 
 func _snap_index() -> int:
@@ -6971,6 +7238,8 @@ func _draw_overlay() -> void:
 			var lr := _cell_rect(ltv, e[2])
 			lr.position += shift
 			_draw_tile(lsrc.texture, lr, Rect2(lsrc.get_tile_texture_region(val[1])), int(val[2]), Color(1, 1, 1, 1))
+	if not _lifted.is_empty():
+		_draw_hidden_marks(w, true)    # their hidden wall marks, over them
 	if tsel.size() > 4000:
 		# CUSTOM BUILD: this many blocks are drawn as their outline only (as
 		# before), and the outline is worked out once per selection, not every
@@ -7095,6 +7364,50 @@ func _set_reverse(on: bool, n) -> void:
 	_apply_reverse(n, on)
 	if n != place_proto:
 		_push_undo(_apply_reverse.bind(n, old), _apply_reverse.bind(n, on))
+
+
+# CUSTOM BUILD: spikes on a moving platform's faces (meta le_spike_faces: an
+# Array of "1", "2", "s"; the spikes come from Thumbs.add_face_spikes, in the
+# view here and on the real platform in the game).
+func _spike_face_rows(n) -> void:
+	var faces: Dictionary = Thumbs.SPIKE_FACES[_base_of(n)]
+	var on = n.get_meta("le_spike_faces", [])
+	for f in ["1", "2", "s"]:
+		if faces.has(f):
+			_row("Spikes on slope" if f == "s" else "Spikes on side " + f,
+				_toggle(on is Array and on.has(f), _set_spike_face.bind(n, f)))
+
+
+func _set_spike_face(on: bool, n, face: String) -> void:
+	if not is_instance_valid(n):
+		return
+	var cur = n.get_meta("le_spike_faces", [])
+	var old: Array = (cur as Array).duplicate() if cur is Array else []
+	var now := old.duplicate()
+	if on and not now.has(face):
+		now.append(face)
+	elif not on:
+		now.erase(face)
+	if now == old:
+		return
+	_apply_spike_faces(n, now)
+	if n != place_proto:
+		_push_undo(_apply_spike_faces.bind(n, old), _apply_spike_faces.bind(n, now))
+
+
+func _apply_spike_faces(n, faces: Array) -> void:
+	if not is_instance_valid(n):
+		return
+	if faces.is_empty():
+		if n.has_meta("le_spike_faces"):
+			n.remove_meta("le_spike_faces")
+	else:
+		n.set_meta("le_spike_faces", faces.duplicate())
+	if n == place_proto:
+		_make_ghost()
+	else:
+		_refresh_view(n)
+		_mark_dirty()
 
 
 func _apply_reverse(n, on: bool) -> void:
@@ -8893,7 +9206,7 @@ func _build_ui() -> void:
 	for si in SNAPS.size():
 		snap_opt.add_item("%s px" % _snap_text(float(SNAPS[si])), si)
 	snap_opt.select(_snap_index())
-	snap_opt.item_selected.connect(func(i): snap = float(SNAPS[snap_opt.get_item_id(i)]))
+	snap_opt.item_selected.connect(func(i): _set_snap(float(SNAPS[snap_opt.get_item_id(i)])))
 	hb.add_child(snap_opt)
 	hb.add_child(VSeparator.new())
 	title_lbl = _lbl("", Color(1, 0.92, 0.65))
@@ -9196,6 +9509,10 @@ func _set_mode(m: int) -> void:
 	if m != Mode.TERRAIN and m != Mode.TILE and m != Mode.ERASE:
 		terrain_picked = false
 		brush_atlas = Vector2i(-1, -1)
+	# Hidden wall (N) is for the next blocks you paint: another tool puts it
+	# off (the eraser, a quick detour, keeps it)
+	if m != Mode.TERRAIN and m != Mode.ERASE:
+		_hidden_mode_off()
 	mode = m
 	if m == Mode.PLACE or m == Mode.PRESET:
 		_make_ghost()
@@ -9397,6 +9714,8 @@ func _fill_terrain_list() -> void:
 
 
 func _set_terrain_tab(i: int) -> void:
+	if i != terrain_tab:
+		_hidden_mode_off()    # another tab: Hidden wall (N) off
 	terrain_tab = i
 	# the third tab paints slopes of the chosen block style (X)
 	slope_mode = i == 2
@@ -10201,8 +10520,10 @@ func _spin_left(le: LineEdit, step: float, cb: Callable) -> void:
 
 # How far - / + move a value. Whole numbers unless the value lives in a small range.
 # Numbers that may not go below 0.
-const NON_NEGATIVE := ["fuse_seconds", "respawn_time", "shoot_every", "ball_speed", "medallion_freeze_time"]
-const STEPS := {"phase_offset": 0.05, "scale": 0.1, "respawn_time": 0.1, "shoot_every": 0.5, "ball_speed": 5.0}
+const NON_NEGATIVE := ["fuse_seconds", "respawn_time", "shoot_every", "ball_speed", "medallion_freeze_time",
+	"shoot_min", "shoot_max", "speed_min", "speed_max"]
+const STEPS := {"phase_offset": 0.05, "scale": 0.1, "respawn_time": 0.1, "shoot_every": 0.5, "ball_speed": 5.0,
+	"shoot_min": 0.5, "shoot_max": 0.5, "speed_min": 5.0, "speed_max": 5.0}
 
 
 func _step_for(prop: String, fallback: float) -> float:
@@ -10639,6 +10960,45 @@ func _set_any(v, n: Node, prop: String) -> void:
 	_set_prop(n, prop, v)
 
 
+# A cannon's "Random" switch and its numbers. Random (the property at 0, as
+# the game does it): the range it picks from; off: the one number, starting
+# halfway along that range.
+func _cannon_rows(n: Node, nm: String) -> void:
+	var timing := nm == "shoot_every"
+	var lo := "shoot_min" if timing else "speed_min"
+	var hi := "shoot_max" if timing else "speed_max"
+	var step := _step_for(nm, 1.0)
+	var rnd := float(n.get(nm)) <= 0.0
+	var flip := func(on: bool) -> void:
+		var mid := (float(n.get(lo)) + float(n.get(hi))) * 0.5
+		_set_prop(n, nm, 0.0 if on else maxf(step, snappedf(mid, step)))
+		_rebuild_inspector.call_deferred()
+	_row("Random time between shots" if timing else "Random ball speed", _toggle(rnd, flip))
+	if not rnd:
+		_row(nm, _spin(float(n.get(nm)), step, _set_nonneg.bind(n, nm), timing))
+		return
+	for k in [lo, hi]:
+		if timing:
+			_row(k, _spin(float(n.get(k)), step, _set_nonneg.bind(n, k), true))
+		else:
+			_row(k, _spin(float(n.get(k)), step, func(x): _set_prop(n, k, maxi(0, roundi(float(x))))))
+
+
+# How many different looks a moving platform's "textures" holds (up to the
+# names in PLATFORM_NAMES).
+func _platform_looks(n: Node) -> int:
+	var texs = n.get("textures")
+	if not (texs is Array):
+		return PLATFORM_NAMES.size()
+	var seen := {}
+	var count := 0
+	for i in mini(texs.size(), PLATFORM_NAMES.size()):
+		if not seen.has(texs[i]):
+			seen[texs[i]] = true
+			count = i + 1
+	return count
+
+
 # One row per value the object's script exposes, as the friendliest widget for it.
 func _script_rows(n: Node) -> void:
 	var script_path := ""
@@ -10683,6 +11043,17 @@ func _script_rows(n: Node) -> void:
 		# (greyed while the switch is off)
 		if nm == "custom_fuse":
 			continue    # (old levels only; the number alone is the setting now)
+		# CUSTOM BUILD: a cannon's shots and ball speed: random between two
+		# numbers (the game's own to start with) or one fixed number
+		if nm in ["shoot_min", "shoot_max", "speed_min", "speed_max"]:
+			continue
+		# CUSTOM BUILD: a cannon is turned round with R; its own Reverse
+		# Direction shows only where an older level has it on, to turn it off
+		if nm == "reversed_direction" and _base_of(n) == "cannon" and not bool(val):
+			continue
+		if nm == "shoot_every" or nm == "ball_speed":
+			_cannon_rows(n, nm)
+			continue
 		if nm == "fuse_seconds":
 			# CUSTOM BUILD: starts at the game's 0.5 s; set to the hundredth
 			var fz := _spin(float(val), 0.01, _set_nonneg.bind(n, "fuse_seconds"), true)
@@ -10695,7 +11066,12 @@ func _script_rows(n: Node) -> void:
 		elif nm == "type" and val is int and script_path.ends_with("spikes.gd"):
 			_row("Style", _choice(SPIKE_NAMES, range(SPIKE_NAMES.size()), val, _set_int.bind(n, nm)))
 		elif nm == "texture_index" and val is int:
-			_row(nm, _choice(PLATFORM_NAMES, range(PLATFORM_NAMES.size()), val, _set_int.bind(n, nm)))
+			# CUSTOM BUILD: only the looks the platform has (the slope platform
+			# has one, twice: no Style row; a bigger index left it without a
+			# picture in the game)
+			var looks := _platform_looks(n)
+			if looks > 1:
+				_row(nm, _choice(PLATFORM_NAMES.slice(0, looks), range(looks), mini(val, looks - 1), _set_int.bind(n, nm)))
 		elif nm == "moving" and val is bool:
 			# CUSTOM BUILD (0.3.2): a spring's Moving switch (its path rows come and go)
 			_row("Moving", _toggle(val, _set_moving.bind(n)))
@@ -10743,6 +11119,8 @@ func _script_rows(n: Node) -> void:
 		_row("Sideways launch raises max speed", _toggle(not bool(n.get_meta("le_no_speed", false)), _set_spring_speed.bind(n)))
 	if MOVERS.has(_base_of(n)) and _moves(n):
 		_row("Reverse direction", _toggle(bool(n.get_meta("le_reverse", false)), _set_reverse.bind(n)))
+	if Thumbs.SPIKE_FACES.has(_base_of(n)):
+		_spike_face_rows(n)
 	if _base_of(n) == "door":
 		_door_rows(n)
 	if _base_of(n) == "sign":
@@ -11115,13 +11493,8 @@ func _set_level_darkness(x) -> void:
 
 
 func _room_rows(room) -> void:
-	var rs := _rooms()
 	var first := str(room.name) == "camera_limits"
 	insp.add_child(_head(_title_of(room).to_upper()))
-	if rs.size() > 1:
-		insp.add_child(_hint("The camera stays in the room the knight is in and jumps to another room when the knight walks into it. Drag the tab to move it, its edges to size it."))
-	else:
-		insp.add_child(_hint("The camera stays inside this box. For more rooms, place Camera Rooms from the Objects list."))
 	var r := _room_rect(room)
 	var pos_hb := HBoxContainer.new()
 	pos_hb.set_meta("le_compact", true)
@@ -11142,7 +11515,6 @@ func _room_rows(room) -> void:
 	size_hb.add_child(sh)
 	_row("size", size_hb)
 	insp.add_child(HSeparator.new())
-	insp.add_child(_lbl("This room (Same as the level unless changed)"))
 	# camera follow speed
 	var own_spd: bool = room.has_meta("le_cam_speed")
 	_row("Own camera follow speed", _toggle(own_spd, func(on): _set_meta_undo(room, "le_cam_speed", float(model.get_meta("le_cam_speed", 5.0)) if on else null); _rebuild_inspector.call_deferred()))
@@ -11155,17 +11527,10 @@ func _room_rows(room) -> void:
 		_row("Darkness (%)", _spin(float(room.get_meta("le_darkness")), 5.0, func(x): _set_meta_undo(room, "le_darkness", clampf(roundf(float(x)), 0.0, 100.0))))
 	# music
 	_room_music_row(room)
-	insp.add_child(_hint("Walking into a room with other music cuts straight to it, from the start."))
 	# walls
 	if _walls_of(room, "l").is_empty() or _walls_of(room, "r").is_empty():
 		insp.add_child(HSeparator.new())
 		insp.add_child(_btn("Add side walls", _add_room_walls.bind(room)))
-	if _has_long_walls(room):
-		insp.add_child(HSeparator.new())
-		insp.add_child(_btn("Make side walls single blocks", _split_room_walls.bind(room)))
-		insp.add_child(_hint("Then take out single blocks to let the knight through to the room beside it."))
-	else:
-		insp.add_child(_hint("Its side walls are single blocks: delete some to let the knight through to the room beside it."))
 	if not first:
 		insp.add_child(HSeparator.new())
 		var del := _btn("Delete this room (Del)", _delete_room.bind(room))
